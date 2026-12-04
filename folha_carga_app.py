@@ -105,6 +105,14 @@ def texto_detalhes(r):
         if v["sem_tamanho"]:
             L.append(f"ATENÇÃO - {v['nome']} sem tamanho de caixa no cadastro (não entrou nas garrafas):")
             L += [f"  - {n}" for n in v["sem_tamanho"]]
+    if r.get("sem_vasilhames_csv"):
+        L.append("")
+        L.append("ATENÇÃO: não achei o vasilhames.csv; a folha saiu sem o bloco de vasilhames.")
+    if r.get("ret_sem_vasilhame"):
+        L.append("")
+        L.append("ATENÇÃO - parecem retornáveis mas NÃO estão no vasilhames.csv (o casco não entrou na conta):")
+        L += [f"  - {n}" for n in r["ret_sem_vasilhame"]]
+        L.append("  Acrescente no vasilhames.csv (ao lado do programa). Se não voltar casco, deixe o vasilhame vazio.")
     if r.get("aviso_historico"):
         L.append("")
         L.append("ATENÇÃO: " + r["aviso_historico"])
@@ -400,7 +408,7 @@ class App(tk.Tk):
             else:
                 cor = "#b00020"
                 msg = f"NÃO BATEU: folha {r['soma']:g} x sistema {r['total_pdf']}  -  não imprima, confira"
-            if r["nao_cadastrados"] or r["sem_tipo"]:
+            if r["nao_cadastrados"] or r["sem_tipo"] or r.get("ret_sem_vasilhame"):
                 cor = "#b00020" if not r["ok"] else "#b36b00"
                 msg += "  (veja os avisos)"
             self.mostra(msg, cor, texto_detalhes(r))

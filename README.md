@@ -38,6 +38,7 @@ Também dá para gerar na mão com o `criar_exe.bat` (precisa do Python instalad
 | `gerar_folha_carga.py` | O "motor": lê o PDF e o cadastro, monta e salva a folha. Também roda pelo terminal. |
 | `folha_carga_app.py` | A janela do programa. |
 | `mapa_ordem.csv` | A ordem e as seções do MAPA_ATUAL. Vai dentro do .exe. |
+| `vasilhames.csv` | Quais produtos voltam em qual vasilhame e quantas garrafas cabem no casco. Vai dentro do .exe. |
 | `apelidos.csv` | (opcional) Nomes curtos para os produtos. |
 | `tests/` | Testes das regras, para uma mudança nova não quebrar o que já funciona. |
 | `criar_exe.bat` | Gera o .exe no seu computador. |
@@ -45,6 +46,26 @@ Também dá para gerar na mão com o `criar_exe.bat` (precisa do Python instalad
 ### Mudar a ordem do mapa sem gerar outro .exe
 
 Coloque um `mapa_ordem.csv` editado **na mesma pasta do .exe**. O programa usa o de fora antes do que vai embutido.
+
+### Vasilhames (`vasilhames.csv`)
+
+A lista de vasilhames fica no `vasilhames.csv`, que abre no Excel. Cada linha é um produto:
+
+```
+produto,vasilhame,garrafas_por_casco
+COCA COLA KS 290ML RET,KS,24
+SPRITE KS 290ML RET,KS,24
+CERV HEINEKEN 600ML,Heineken 600ML,24
+```
+
+- **produto**: o nome do cadastro **sem** a embalagem (igual à coluna `base_cadastro` do `mapa_ordem.csv`). Acento não importa.
+- **vasilhame**: o nome da linha na folha. Produtos com o mesmo nome somam juntos (ex.: todas as KS).
+- **garrafas_por_casco**: quantas garrafas cabem no casco. Tem que ser o mesmo número em todas as linhas do mesmo vasilhame.
+- A ordem dos vasilhames no bloco da folha é a ordem em que eles aparecem no arquivo.
+
+Para mudar sem gerar outro .exe, coloque o `vasilhames.csv` editado **na mesma pasta do .exe**: ele tem prioridade sobre o que vai embutido. Pode salvar no Excel como "CSV (separado por vírgulas)" — o programa aceita vírgula ou ponto e vírgula. Se o arquivo tiver um erro (um número faltando, por exemplo), a tela diz a linha.
+
+**Retornável esquecido:** se a carga tiver um produto com **RET**, **KS** ou **LITRINHO** no nome que não está no `vasilhames.csv`, a tela avisa ("parecem retornáveis mas NÃO estão no vasilhames.csv"). Aí é só acrescentar uma linha para ele. Se for um produto RET que não tem casco para voltar, acrescente a linha com o **vasilhame vazio** (`FANTA GUARANA 2L RET,,`) e o aviso para.
 
 ### Apelidos (nomes curtos)
 
@@ -74,7 +95,7 @@ A coluna `base` é o nome do cadastro **sem** a embalagem (FD 12X1, CX 24X1, UN.
   - **Litrão Amstel e Glacial**: Amstel e Glacial Litrão 1L RET voltam juntas, num casco próprio de **12**, linha separada.
   - **Destilados**: Cachaça 51 965ML (normal, Ouro e Seleção), Cachaça Velho Barreiro 910ML, Aguardente Villa Velha 965ML, Cachaça 61 970ML RET, Vodka Moscowita RET 965ML, Cachaça Jamel 965ML e os Record de 900/960ML (Cana e Mel, Canelinha, Menta, Fernet, Amendoim, Coco, Cacau). O Corote Record e a Vodka Record de 500ML não contam. O casco leva **12 garrafas**: soma as garrafas e divide por 12, como no Refri 2L.
 
-  Todo vasilhame tem um casco de tamanho fixo: o programa soma as garrafas (caixas e unidades) e divide pelo casco; o que sobra sai como UN. Para incluir outro vasilhame, acrescente uma regra em `TIPOS_VASILHAME` no `gerar_folha_carga.py`.
+  Todo vasilhame tem um casco de tamanho fixo: o programa soma as garrafas (caixas e unidades) e divide pelo casco; o que sobra sai como UN. Para incluir ou mudar um vasilhame, edite o `vasilhames.csv` (veja "Vasilhames" acima).
 - Cada produto tem um quadradinho ☐ na coluna **OK**, para quem carrega ir marcando o que já subiu no caminhão.
 
 ## Pelo terminal

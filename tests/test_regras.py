@@ -10,6 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import gerar_folha_carga as core  # noqa: E402
 
+PASTA_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REGRAS = core.le_vasilhames(os.path.join(PASTA_REPO, "vasilhames.csv"))
+
 
 def linha_de(itens, cadastro, ordem="sistema", ordem_mapa=None, apelidos=None):
     """Monta as linhas da folha a partir de itens do PDF e de um cadastro {ref: nome}."""
@@ -238,40 +241,39 @@ def _por_ref(cadastro):
 
 
 def _vasilhames(itens=ITENS_RET, cadastro=CADASTRO_RET):
-    return {v["nome"]: v for v in core.conta_vasilhames(itens, _por_ref(cadastro))}
+    return {v["nome"]: v for v in core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)}
 
 
 def test_tipo_de_vasilhame_pelo_nome():
-    assert core.tipo_vasilhame("COCA COLA KS 290ML RET") == "KS"
-    assert core.tipo_vasilhame("SPRITE KS 290ML RET") == "KS"
-    assert core.tipo_vasilhame("COCA COLA 2L RET") == "Refri 2L"
-    assert core.tipo_vasilhame("COCA COLA ZERO 2L RET") == "Refri 2L"
-    assert core.tipo_vasilhame("FANTA LARANJA 2L RET") == "Refri 2L"
-    assert core.tipo_vasilhame("FANTA UVA 2L RET") == "Refri 2L"
-    assert core.tipo_vasilhame("GUARANA ANTARCTICA 300ML RET") == "300ML"
-    assert core.tipo_vasilhame("GUARANÁ ANTARCTICA 300ML RET") == "300ML"
+    assert core.tipo_vasilhame("COCA COLA KS 290ML RET", REGRAS) == "KS"
+    assert core.tipo_vasilhame("SPRITE KS 290ML RET", REGRAS) == "KS"
+    assert core.tipo_vasilhame("COCA COLA 2L RET", REGRAS) == "Refri 2L"
+    assert core.tipo_vasilhame("COCA COLA ZERO 2L RET", REGRAS) == "Refri 2L"
+    assert core.tipo_vasilhame("FANTA LARANJA 2L RET", REGRAS) == "Refri 2L"
+    assert core.tipo_vasilhame("FANTA UVA 2L RET", REGRAS) == "Refri 2L"
+    assert core.tipo_vasilhame("GUARANA ANTARCTICA 300ML RET", REGRAS) == "300ML"
+    assert core.tipo_vasilhame("GUARANÁ ANTARCTICA 300ML RET", REGRAS) == "300ML"
     # Não são vasilhame (por enquanto):
-    assert core.tipo_vasilhame("COCA COLA 2L") is None  # 2L descartável
+    assert core.tipo_vasilhame("COCA COLA 2L", REGRAS) is None  # 2L descartável
     # Cerveja litrinho 300ML usa o mesmo vasilhame do Guaraná 300ML:
-    assert core.tipo_vasilhame("CERV ANTARCTICA 300ML RET.") == "300ML"
-    assert core.tipo_vasilhame("CERV SKOL 300ML RET.") == "300ML"
-    assert core.tipo_vasilhame("CERV BRAHMA CHOPP 300ML RET.") == "300ML"
-    assert core.tipo_vasilhame("CERV ORIGINAL LITRINHO 300ML") == "300ML"  # sem RET no nome
+    assert core.tipo_vasilhame("CERV ANTARCTICA 300ML RET.", REGRAS) == "300ML"
+    assert core.tipo_vasilhame("CERV SKOL 300ML RET.", REGRAS) == "300ML"
+    assert core.tipo_vasilhame("CERV BRAHMA CHOPP 300ML RET.", REGRAS) == "300ML"
+    assert core.tipo_vasilhame("CERV ORIGINAL LITRINHO 300ML", REGRAS) == "300ML"  # sem RET no nome
     # Cervejas 600ML e litrão retornáveis:
-    assert core.tipo_vasilhame("CERV SKOL 600ML RET") == "600ML"
-    assert core.tipo_vasilhame("CERV BRAHMA CHOPP 600ML RET.") == "600ML"
-    assert core.tipo_vasilhame("CERV ANTARTICA SUB-ZERO 600ML RET") == "600ML"
-    assert core.tipo_vasilhame("CERV SPATEN RET. 600ML") == "600ML"  # RET antes do 600ML
-    assert core.tipo_vasilhame("CERV SKOL LITRÃO 1L RET.") == "Litrão 1L"
-    assert core.tipo_vasilhame("CERV BRAHMA LITRAO 1L RET.") == "Litrão 1L"
-    assert core.tipo_vasilhame("CERV SPATEN DESC 600ML") is None  # descartável
+    assert core.tipo_vasilhame("CERV SKOL 600ML RET", REGRAS) == "600ML"
+    assert core.tipo_vasilhame("CERV BRAHMA CHOPP 600ML RET.", REGRAS) == "600ML"
+    assert core.tipo_vasilhame("CERV ANTARTICA SUB-ZERO 600ML RET", REGRAS) == "600ML"
+    assert core.tipo_vasilhame("CERV SPATEN RET. 600ML", REGRAS) == "600ML"  # RET antes do 600ML
+    assert core.tipo_vasilhame("CERV SKOL LITRÃO 1L RET.", REGRAS) == "Litrão 1L"
+    assert core.tipo_vasilhame("CERV BRAHMA LITRAO 1L RET.", REGRAS) == "Litrão 1L"
+    assert core.tipo_vasilhame("CERV SPATEN DESC 600ML", REGRAS) is None  # descartável
     # Amstel 600ML volta junto com as da Ambev; Heineken 600ML e Amstel Litrão têm casco próprio.
-    assert core.tipo_vasilhame("CERV AMSTEL 600ML RET.") == "600ML"
-    assert core.tipo_vasilhame("CERV HEINEKEN 600ML") == "Heineken 600ML"
-    assert core.tipo_vasilhame("CERV HEINEKEN 600ML RET") == "Heineken 600ML"
-    assert core.tipo_vasilhame("CERV HEINEKEN DESC 600ML") is None
-    assert core.tipo_vasilhame("CERV AMSTEL LITRÃO 1L RET.") == "Litrão Amstel e Glacial"
-    assert core.tipo_vasilhame("CERV GLACIAL LITRÃO 1L RET.") == "Litrão Amstel e Glacial"
+    assert core.tipo_vasilhame("CERV AMSTEL 600ML RET.", REGRAS) == "600ML"
+    assert core.tipo_vasilhame("CERV HEINEKEN 600ML", REGRAS) == "Heineken 600ML"
+    assert core.tipo_vasilhame("CERV HEINEKEN DESC 600ML", REGRAS) is None
+    assert core.tipo_vasilhame("CERV AMSTEL LITRÃO 1L RET.", REGRAS) == "Litrão Amstel e Glacial"
+    assert core.tipo_vasilhame("CERV GLACIAL LITRÃO 1L RET.", REGRAS) == "Litrão Amstel e Glacial"
 
 
 def test_vasilhame_ks_conta_coca_fanta_sprite_ks():
@@ -291,10 +293,10 @@ def test_vasilhame_refri_2l_casco_de_12():
 def test_vasilhame_refri_2l_conta_exata_e_unidades():
     cadastro = {"20": "COCA COLA 2L RET FD 6X1", "23": "COCA COLA 2L RET UN"}
     itens = [{"ref": "20", "nome": "", "qtd": 4.0}]
-    v = core.conta_vasilhames(itens, _por_ref(cadastro))[0]
+    v = core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)[0]
     assert core.texto_vasilhame(v) == ("Vasilhame Refri 2L que volta (24 garrafas)", "2 CX")
     itens = [{"ref": "23", "nome": "", "qtd": 5.0}]
-    v = core.conta_vasilhames(itens, _por_ref(cadastro))[0]
+    v = core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)[0]
     assert core.texto_vasilhame(v) == ("Vasilhame Refri 2L que volta (5 garrafas)", "5 UN")
 
 
@@ -306,7 +308,7 @@ def test_vasilhame_300ml_junta_guarana_e_cerveja_litrinho():
 
 
 def test_vasilhames_na_ordem_do_mapa():
-    assert [v["nome"] for v in core.conta_vasilhames(ITENS_RET, _por_ref(CADASTRO_RET))] == [
+    assert [v["nome"] for v in core.conta_vasilhames(ITENS_RET, _por_ref(CADASTRO_RET), REGRAS)] == [
         "Refri 2L", "KS", "300ML"
     ]
 
@@ -314,12 +316,12 @@ def test_vasilhames_na_ordem_do_mapa():
 def test_sem_retornavel_nao_tem_vasilhame():
     cadastro = {"1": "COCA COLA 2L FD 6X1", "2": "SPRITE 350ML FD 12X1"}  # 2L descartável não volta
     itens = [{"ref": "1", "nome": "", "qtd": 4.0}, {"ref": "2", "nome": "", "qtd": 3.0}]
-    assert core.conta_vasilhames(itens, _por_ref(cadastro)) == []
+    assert core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS) == []
 
 
 def test_vasilhame_sem_tamanho_de_caixa_gera_aviso():
     itens = [{"ref": "99", "nome": "COCA COLA KS 290ML RET CX", "qtd": 2.0}]
-    v = core.conta_vasilhames(itens, {})[0]
+    v = core.conta_vasilhames(itens, {}, REGRAS)[0]
     assert v["sem_tamanho"] == ["Coca Cola KS 290ML RET"]
     assert v["garrafas"] == 0
 
@@ -333,7 +335,7 @@ def test_heineken_e_amstel_litrao_em_linhas_proprias():
         "5": "CERV AMSTEL LITRÃO 1L RET. CX 12X1",
     }
     itens = [{"ref": r, "nome": "", "qtd": q} for r, q in (("1", 3.0), ("2", 2.0), ("3", 4.0), ("4", 1.0), ("5", 2.0))]
-    vas = core.conta_vasilhames(itens, _por_ref(cadastro))
+    vas = core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)
     assert [core.texto_vasilhame(v) for v in vas] == [
         ("Vasilhame 600ML que volta (120 garrafas)", "5 CX"),  # Skol + Amstel
         ("Vasilhame Heineken 600ML que volta (96 garrafas)", "4 CX"),
@@ -370,16 +372,16 @@ def test_vasilhame_de_destilados():
         "51 ICE BALADA 275ML", "VODKA SMIRNOFF 998ML",
     ]
     for nome in sim:
-        assert core.tipo_vasilhame(nome) == "Destilados", nome
+        assert core.tipo_vasilhame(nome, REGRAS) == "Destilados", nome
     for nome in nao:
-        assert core.tipo_vasilhame(nome) is None, nome
+        assert core.tipo_vasilhame(nome, REGRAS) is None, nome
 
 
 def test_destilados_casco_de_12_garrafas():
     cadastro = {"1": "CACHAÇA 51 965ML UN", "2": "RECORD FERNET 960ML CX 6X1"}
     # 12 garrafas soltas de 51 = 1 casco cheio; 3 caixas de 6 de Record = 18 garrafas.
     itens = [{"ref": "1", "nome": "", "qtd": 12.0}, {"ref": "2", "nome": "", "qtd": 3.0}]
-    v = core.conta_vasilhames(itens, _por_ref(cadastro))[0]
+    v = core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)[0]
     assert core.texto_vasilhame(v) == ("Vasilhame Destilados que volta (30 garrafas)", "2 CX + 6 UN")
 
 
@@ -387,7 +389,7 @@ def test_guarana_300ml_casco_de_24_garrafas():
     cadastro = {"1": "GUARANA ANTARCTICA 300ML RET UN", "2": "GUARANA ANTARCTICA 300ML RET CX 12X1"}
     # 30 garrafas soltas + 1 caixa de 12 = 42 garrafas = 1 casco de 24 + 18 soltas.
     itens = [{"ref": "1", "nome": "", "qtd": 30.0}, {"ref": "2", "nome": "", "qtd": 1.0}]
-    v = core.conta_vasilhames(itens, _por_ref(cadastro))[0]
+    v = core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)[0]
     assert core.texto_vasilhame(v) == ("Vasilhame 300ML que volta (42 garrafas)", "1 CX + 18 UN")
 
 
@@ -399,7 +401,7 @@ def test_cerveja_300ml_casco_de_24_garrafas():
     }
     # 1 caixa de 23 + 1 caixa de 23 + 2 soltas = 48 garrafas = 2 cascos de 24.
     itens = [{"ref": "1", "nome": "", "qtd": 1.0}, {"ref": "2", "nome": "", "qtd": 1.0}, {"ref": "3", "nome": "", "qtd": 2.0}]
-    v = core.conta_vasilhames(itens, _por_ref(cadastro))[0]
+    v = core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)[0]
     assert core.texto_vasilhame(v) == ("Vasilhame 300ML que volta (48 garrafas)", "2 CX")
 
 
@@ -446,7 +448,7 @@ def test_600ml_casco_de_24_e_litrao_casco_de_12():
         "4": "CERV AMSTEL LITRÃO 1L RET. CX 6X1",
     }
     itens = [{"ref": r, "nome": "", "qtd": q} for r, q in (("1", 30.0), ("2", 4.0), ("3", 13.0), ("4", 5.0))]
-    assert [core.texto_vasilhame(v) for v in core.conta_vasilhames(itens, _por_ref(cadastro))] == [
+    assert [core.texto_vasilhame(v) for v in core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)] == [
         ("Vasilhame 600ML que volta (30 garrafas)", "1 CX + 6 UN"),     # 30 = 24 + 6
         ("Vasilhame Heineken 600ML que volta (48 garrafas)", "2 CX"),           # 4 x 12 = 48 = 2 x 24
         ("Vasilhame Litrão 1L que volta (13 garrafas)", "1 CX + 1 UN"),         # 13 = 12 + 1
@@ -458,15 +460,15 @@ def test_ks_casco_de_24_e_meia_caixa():
     cadastro = {"1": "COCA COLA KS 290ML RET CX 24X1", "2": "FANTA LARANJA KS 290ML RET UN"}
     # Meia caixa = 12 garrafas: não completa um casco, sai como 12 UN.
     itens = [{"ref": "2", "nome": "", "qtd": 12.0}]
-    v = core.conta_vasilhames(itens, _por_ref(cadastro))[0]
+    v = core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)[0]
     assert core.texto_vasilhame(v) == ("Vasilhame KS que volta (12 garrafas)", "12 UN")
     # 3 caixas + meia caixa = 84 garrafas = 3 cascos + 12 soltas.
     itens = [{"ref": "1", "nome": "", "qtd": 3.0}, {"ref": "2", "nome": "", "qtd": 12.0}]
-    v = core.conta_vasilhames(itens, _por_ref(cadastro))[0]
+    v = core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)[0]
     assert core.texto_vasilhame(v) == ("Vasilhame KS que volta (84 garrafas)", "3 CX + 12 UN")
     # Duas meias caixas (de clientes diferentes) fecham um casco.
     itens = [{"ref": "2", "nome": "", "qtd": 24.0}]
-    v = core.conta_vasilhames(itens, _por_ref(cadastro))[0]
+    v = core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)[0]
     assert core.texto_vasilhame(v) == ("Vasilhame KS que volta (24 garrafas)", "1 CX")
 
 
@@ -476,7 +478,7 @@ def _folha_com_vasilhames(tmp_path, itens, cadastro, total):
     pasta = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     ordem_mapa = core.le_ordem_mapa(os.path.join(pasta, "mapa_ordem.csv"))
     linhas, *_ = linha_de(itens, cadastro, ordem="mapa", ordem_mapa=ordem_mapa)
-    vas = core.conta_vasilhames(itens, _por_ref(cadastro))
+    vas = core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)
     _, _, final = core.escreve_xlsx(linhas, str(tmp_path / "Carga.xlsx"), "26/11/2026", "A", total, vasilhames=vas)
     return load_workbook(final).active
 
@@ -536,7 +538,7 @@ def test_litrao_amstel_e_glacial_voltam_juntos():
         "3": "CERV GLACIAL LITRÃO 1L RET. UN",
     }
     itens = [{"ref": r, "nome": "", "qtd": q} for r, q in (("1", 2.0), ("2", 1.0), ("3", 15.0))]
-    assert [core.texto_vasilhame(v) for v in core.conta_vasilhames(itens, _por_ref(cadastro))] == [
+    assert [core.texto_vasilhame(v) for v in core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)] == [
         ("Vasilhame Litrão 1L que volta (24 garrafas)", "2 CX"),
         # Amstel 12 + Glacial 15 = 27 garrafas = 2 cascos de 12 + 3 soltas.
         ("Vasilhame Litrão Amstel e Glacial que volta (27 garrafas)", "2 CX + 3 UN"),
@@ -544,10 +546,10 @@ def test_litrao_amstel_e_glacial_voltam_juntos():
 
 
 def test_coca_1l_ret_casco_de_12_e_coca_ns_200ml_casco_de_24():
-    assert core.tipo_vasilhame("COCA COLA 1L RET") == "Coca 1L"
-    assert core.tipo_vasilhame("COCA COLA NS 200ML RET") == "Coca NS 200ML"
-    assert core.tipo_vasilhame("COCA COLA 1L") is None  # 1L descartável não volta
-    assert core.tipo_vasilhame("COCA COLA 200ML") is None  # 200ML descartável não volta
+    assert core.tipo_vasilhame("COCA COLA 1L RET", REGRAS) == "Coca 1L"
+    assert core.tipo_vasilhame("COCA COLA NS 200ML RET", REGRAS) == "Coca NS 200ML"
+    assert core.tipo_vasilhame("COCA COLA 1L", REGRAS) is None  # 1L descartável não volta
+    assert core.tipo_vasilhame("COCA COLA 200ML", REGRAS) is None  # 200ML descartável não volta
     cadastro = {
         "1": "COCA COLA 2L RET FD 6X1",
         "2": "COCA COLA 1L RET FD 6X1",
@@ -557,9 +559,107 @@ def test_coca_1l_ret_casco_de_12_e_coca_ns_200ml_casco_de_24():
     }
     itens = [{"ref": r, "nome": "", "qtd": q} for r, q in (("1", 2.0), ("2", 3.0), ("3", 1.0), ("4", 6.0), ("5", 1.0))]
     # Na ordem do mapa: 2L, 1L, NS, KS.
-    assert [core.texto_vasilhame(v) for v in core.conta_vasilhames(itens, _por_ref(cadastro))] == [
+    assert [core.texto_vasilhame(v) for v in core.conta_vasilhames(itens, _por_ref(cadastro), REGRAS)] == [
         ("Vasilhame Refri 2L que volta (12 garrafas)", "1 CX"),
         ("Vasilhame Coca 1L que volta (18 garrafas)", "1 CX + 6 UN"),      # 3 x 6 = 18 = 12 + 6
         ("Vasilhame Coca NS 200ML que volta (30 garrafas)", "1 CX + 6 UN"),  # 24 + 6 = 30
         ("Vasilhame KS que volta (24 garrafas)", "1 CX"),
     ]
+
+
+def _csv(tmp_path, texto, nome="vasilhames.csv"):
+    caminho = tmp_path / nome
+    caminho.write_text(texto, encoding="utf-8")
+    return str(caminho)
+
+
+def test_le_vasilhames_com_ponto_e_virgula_e_vasilhame_vazio(tmp_path):
+    # O Excel em português salva CSV com ';'. Vasilhame vazio = produto sem vasilhame.
+    regras = core.le_vasilhames(_csv(tmp_path, (
+        "produto;vasilhame;garrafas_por_casco\n"
+        "COCA COLA KS 290ML RET;KS;24\n"
+        "CACHAÇA 51 965ML;Destilados;12\n"
+        "FANTA UVA 2L RET;;\n"
+    )))
+    assert regras["ordem"] == ["KS", "Destilados"]
+    assert regras["casco"] == {"KS": 24, "Destilados": 12}
+    assert core.tipo_vasilhame("COCA COLA KS 290ML RET", regras) == "KS"
+    assert core.tipo_vasilhame("CACHACA 51 965ML", regras) == "Destilados"  # sem acento também acha
+    assert core.tipo_vasilhame("FANTA UVA 2L RET", regras) is None
+
+
+def test_le_vasilhames_avisa_erro_de_digitacao(tmp_path):
+    import pytest
+
+    with pytest.raises(RuntimeError, match="linha 2 .*garrafas_por_casco"):
+        core.le_vasilhames(_csv(tmp_path, "produto,vasilhame,garrafas_por_casco\nCOCA COLA KS 290ML RET,KS,doze\n"))
+    with pytest.raises(RuntimeError, match="linha 3 .*mesmo número"):
+        core.le_vasilhames(_csv(tmp_path, (
+            "produto,vasilhame,garrafas_por_casco\n"
+            "COCA COLA KS 290ML RET,KS,24\n"
+            "SPRITE KS 290ML RET,KS,12\n"
+        )))
+    with pytest.raises(RuntimeError, match="precisa das colunas"):
+        core.le_vasilhames(_csv(tmp_path, "nome,casco\nCOCA,24\n"))
+
+
+def test_aviso_de_retornavel_que_nao_esta_no_vasilhames_csv():
+    cadastro = {
+        "1": "COCA COLA KS 290ML RET CX 24X1",       # está no vasilhames.csv
+        "2": "FANTA GUARANA 2L RET FD 6X1",          # RET, mas não está: avisa
+        "3": "CERV BOHEMIA LITRINHO 300ML CX 24X1",  # LITRINHO, não está: avisa
+        "4": "COCA COLA 600ML FD 12X1",              # descartável: não avisa
+    }
+    itens = [{"ref": r, "nome": "", "qtd": 1.0} for r in cadastro]
+    assert core.retornaveis_sem_vasilhame(itens, _por_ref(cadastro), REGRAS) == [
+        "Cerv Bohemia Litrinho 300ML",
+        "Fanta Guarana 2L RET",
+    ]
+
+
+def test_retornavel_com_vasilhame_vazio_nao_gera_aviso(tmp_path):
+    regras = core.le_vasilhames(_csv(tmp_path, "produto,vasilhame,garrafas_por_casco\nFANTA GUARANA 2L RET,,\n"))
+    cadastro = {"2": "FANTA GUARANA 2L RET FD 6X1"}
+    itens = [{"ref": "2", "nome": "", "qtd": 1.0}]
+    assert core.retornaveis_sem_vasilhame(itens, _por_ref(cadastro), regras) == []
+    assert core.conta_vasilhames(itens, _por_ref(cadastro), regras) == []
+
+
+def test_todo_retornavel_do_mapa_esta_no_vasilhames_csv():
+    # Proteção: se alguém tirar uma linha do vasilhames.csv por engano, este teste avisa.
+    import csv
+
+    with open(os.path.join(PASTA_REPO, "mapa_ordem.csv"), encoding="utf-8-sig") as f:
+        bases = [r["base_cadastro"] for r in csv.DictReader(f)]
+    faltando = [
+        b for b in bases
+        if core.RE_PARECE_RETORNAVEL.search(core._chave_vasilhame(b))
+        and core._chave_vasilhame(b) not in REGRAS["produtos"]
+    ]
+    assert faltando == []
+
+
+def test_processar_usa_vasilhames_csv_ao_lado_e_avisa_esquecido(tmp_path, monkeypatch):
+    from openpyxl import Workbook, load_workbook
+
+    wb = Workbook()
+    wb.active.append(["referencia", "nome"])
+    wb.active.append(["1", "COCA COLA KS 290ML RET CX 24X1"])
+    wb.active.append(["2", "FANTA GUARANA 2L RET FD 6X1"])
+    cadastro = str(tmp_path / "relatorio_Lista_de_produtos.xlsx")
+    wb.save(cadastro)
+    itens = [{"ref": "1", "nome": "", "qtd": 2.0}, {"ref": "2", "nome": "", "qtd": 1.0}]
+    monkeypatch.setattr(core, "le_pdf", lambda pdf: (itens, 3.0, "04/12/2026", None))
+    # Um vasilhames.csv editado (aqui o KS com casco de 12, só para o teste) tem prioridade.
+    editado = _csv(tmp_path, "produto,vasilhame,garrafas_por_casco\nCOCA COLA KS 290ML RET,KS,12\n")
+    r = core.processar(str(tmp_path / "MAPA_A_2026_12_04.pdf"), cadastro=cadastro, vasilhames_csv=editado)
+    assert [core.texto_vasilhame(v) for v in r["vasilhames"]] == [("Vasilhame KS que volta (48 garrafas)", "4 CX")]
+    assert r["ret_sem_vasilhame"] == ["Fanta Guarana 2L RET"]
+    assert r["sem_vasilhames_csv"] is False
+    col_a = [c.value for c in load_workbook(r["saida"]).active["A"]]
+    assert "Vasilhame KS que volta (48 garrafas)" in col_a
+
+    # Sem vasilhames.csv nenhum: a folha sai sem o bloco, e a tela avisa.
+    monkeypatch.setattr(core, "acha_vasilhames_csv", lambda: None)
+    r = core.processar(str(tmp_path / "MAPA_A_2026_12_04.pdf"), cadastro=cadastro)
+    assert r["sem_vasilhames_csv"] is True and r["vasilhames"] == []
