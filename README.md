@@ -69,8 +69,8 @@ A coluna `base` é o nome do cadastro **sem** a embalagem (FD 12X1, CX 24X1, UN.
   - **Cerveja 300ML**: os litrinhos retornáveis (Skol, Brahma Chopp, Antarctica, Original Litrinho). A Original Litrinho entra mesmo sem RET no nome. Todos juntos numa linha só, casco de **24 garrafas** (soma as garrafas e divide por 24).
   - **600ML**: toda cerveja 600ML com RET no nome (Skol, Brahma, Antarctica, Original, Amstel, Sub-Zero, Spaten RET...) e a **Cachaça 29 600ML RET**, que usa a mesma garrafa. A Amstel volta junto com as da Ambev. A Spaten DESC (descartável) não conta. Casco de **24 garrafas**.
   - **Heineken 600ML**: casco próprio de **24**, linha separada (conta toda Heineken 600ML, menos a DESC).
-  - **Litrão 1L**: toda cerveja 1L com RET no nome (Skol, Brahma, Antarctica, Original, Glacial). Casco de **12 garrafas**.
-  - **Amstel Litrão 1L**: casco próprio de **12**, linha separada.
+  - **Litrão 1L**: toda cerveja 1L com RET no nome (Skol, Brahma, Antarctica, Original). Casco de **12 garrafas**.
+  - **Litrão Amstel e Glacial**: Amstel e Glacial Litrão 1L RET voltam juntas, num casco próprio de **12**, linha separada.
   - **Destilados**: Cachaça 51 965ML (normal, Ouro e Seleção), Cachaça Velho Barreiro 910ML, Aguardente Villa Velha 965ML, Cachaça 61 970ML RET, Vodka Moscowita RET 965ML, Cachaça Jamel 965ML e os Record de 900/960ML (Cana e Mel, Canelinha, Menta, Fernet, Amendoim, Coco, Cacau). O Corote Record e a Vodka Record de 500ML não contam. O casco leva **12 garrafas**: soma as garrafas e divide por 12, como no Refri 2L.
 
   Todo vasilhame tem um casco de tamanho fixo: o programa soma as garrafas (caixas e unidades) e divide pelo casco; o que sobra sai como UN. Para incluir outro vasilhame, acrescente uma regra em `TIPOS_VASILHAME` no `gerar_folha_carga.py`.

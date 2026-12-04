@@ -270,8 +270,8 @@ def test_tipo_de_vasilhame_pelo_nome():
     assert core.tipo_vasilhame("CERV HEINEKEN 600ML") == "Heineken 600ML"
     assert core.tipo_vasilhame("CERV HEINEKEN 600ML RET") == "Heineken 600ML"
     assert core.tipo_vasilhame("CERV HEINEKEN DESC 600ML") is None
-    assert core.tipo_vasilhame("CERV AMSTEL LITRÃO 1L RET.") == "Amstel Litrão 1L"
-    assert core.tipo_vasilhame("CERV GLACIAL LITRÃO 1L RET.") == "Litrão 1L"
+    assert core.tipo_vasilhame("CERV AMSTEL LITRÃO 1L RET.") == "Litrão Amstel e Glacial"
+    assert core.tipo_vasilhame("CERV GLACIAL LITRÃO 1L RET.") == "Litrão Amstel e Glacial"
 
 
 def test_vasilhame_ks_conta_coca_fanta_sprite_ks():
@@ -337,7 +337,7 @@ def test_heineken_e_amstel_litrao_em_linhas_proprias():
         ("Vasilhame 600ML que volta (120 garrafas)", "5 CX"),  # Skol + Amstel
         ("Vasilhame Heineken 600ML que volta (96 garrafas)", "4 CX"),
         ("Vasilhame Litrão 1L que volta (12 garrafas)", "1 CX"),
-        ("Vasilhame Amstel Litrão 1L que volta (24 garrafas)", "2 CX"),
+        ("Vasilhame Litrão Amstel e Glacial que volta (24 garrafas)", "2 CX"),
     ]
 
 
@@ -449,7 +449,7 @@ def test_600ml_casco_de_24_e_litrao_casco_de_12():
         ("Vasilhame 600ML que volta (30 garrafas)", "1 CX + 6 UN"),     # 30 = 24 + 6
         ("Vasilhame Heineken 600ML que volta (48 garrafas)", "2 CX"),           # 4 x 12 = 48 = 2 x 24
         ("Vasilhame Litrão 1L que volta (13 garrafas)", "1 CX + 1 UN"),         # 13 = 12 + 1
-        ("Vasilhame Amstel Litrão 1L que volta (30 garrafas)", "2 CX + 6 UN"),  # 5 x 6 = 30 = 2 x 12 + 6
+        ("Vasilhame Litrão Amstel e Glacial que volta (30 garrafas)", "2 CX + 6 UN"),  # 5 x 6 = 30 = 2 x 12 + 6
     ]
 
 
@@ -527,3 +527,17 @@ def test_sem_vasilhame_a_folha_termina_no_total(tmp_path):
     assert ws.cell(row=ws.max_row, column=1).value == "TOTAL"
     assert "VASILHAMES QUE DEVEM VOLTAR" not in [c.value for c in ws["A"]]
 
+
+
+def test_litrao_amstel_e_glacial_voltam_juntos():
+    cadastro = {
+        "1": "CERV SKOL LITRÃO 1L RET. CX 12X1",
+        "2": "CERV AMSTEL LITRÃO 1L RET. CX 12X1",
+        "3": "CERV GLACIAL LITRÃO 1L RET. UN",
+    }
+    itens = [{"ref": r, "nome": "", "qtd": q} for r, q in (("1", 2.0), ("2", 1.0), ("3", 15.0))]
+    assert [core.texto_vasilhame(v) for v in core.conta_vasilhames(itens, _por_ref(cadastro))] == [
+        ("Vasilhame Litrão 1L que volta (24 garrafas)", "2 CX"),
+        # Amstel 12 + Glacial 15 = 27 garrafas = 2 cascos de 12 + 3 soltas.
+        ("Vasilhame Litrão Amstel e Glacial que volta (27 garrafas)", "2 CX + 3 UN"),
+    ]

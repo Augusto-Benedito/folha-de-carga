@@ -391,9 +391,14 @@ TIPOS_VASILHAME = [
     # Heineken 600ML: casco próprio, de 24. No mapa ela não tem RET no nome (CERV HEINEKEN 600ML),
     # então conta toda Heineken 600ML, menos a descartável (DESC).
     ("Heineken 600ML", re.compile(r"^CERV\b(?=.*\bHEINEKEN\b)(?=.*\b600ML\b)(?!.*\bDESC\b)"), 24),
-    # Cerveja litrão 1L retornável, casco de 12. O Amstel Litrão tem casco próprio, também de 12.
-    ("Litrão 1L", re.compile(r"^CERV\b(?!.*\bAMSTEL\b)(?=.*\b(1L|1000ML)\b)(?=.*\bRET\b)"), 12),
-    ("Amstel Litrão 1L", re.compile(r"^CERV\b(?=.*\bAMSTEL\b)(?=.*\b(1L|1000ML)\b)(?=.*\bRET\b)"), 12),
+    # Cerveja litrão 1L retornável, casco de 12 (Skol, Brahma, Antarctica, Original...).
+    # Amstel e Glacial voltam juntas num casco próprio, também de 12 (linha abaixo).
+    ("Litrão 1L", re.compile(r"^CERV\b(?!.*\b(AMSTEL|GLACIAL)\b)(?=.*\b(1L|1000ML)\b)(?=.*\bRET\b)"), 12),
+    (
+        "Litrão Amstel e Glacial",
+        re.compile(r"^CERV\b(?=.*\b(AMSTEL|GLACIAL)\b)(?=.*\b(1L|1000ML)\b)(?=.*\bRET\b)"),
+        12,
+    ),
     # Destilados retornáveis (garrafa de vidro), todos numa linha só, casco de 12:
     # Cachaça 51 965ML (normal, Ouro, Seleção), Velho Barreiro 910ML, Villa Velha 965ML,
     # Cachaça 61 970ML, Vodka Moscowita 965ML, Cachaça Jamel 965ML
