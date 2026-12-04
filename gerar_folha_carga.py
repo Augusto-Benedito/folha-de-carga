@@ -361,87 +361,109 @@ def monta_linhas(itens, por_ref, variantes, apelidos, ordem, ordem_mapa=None):
 
 # --------------------------------------------------------------------------
 # Vasilhames: a garrafa retornável que vai cheia no caminhão volta vazia.
-# A folha mostra, no fim da seção dos produtos (RETORNÁVEIS, CERVEJAS RETORNÁVEIS, DESTILADOS),
-# quanto de cada vasilhame deve voltar.
-# (nome na folha, regra pelo nome do produto, garrafas por casco).
-# Garrafas por casco = None: cada CX/FD vendida é um casco (o tamanho do cadastro).
-# Com um número: soma as garrafas e divide pelo casco (o que sobra sai como UN).
-# A ordem aqui é a ordem na folha (a do mapa).
-TIPOS_VASILHAME = [
-    # Todo refrigerante 2L retornável (Coca, Coca Zero, Fanta...). O casco leva 12 garrafas,
-    # mesmo vendendo em FD 6X1.
-    ("Refri 2L", re.compile(r"^(?!CERV\b)(?=.*\b2L\b)(?=.*\bRET\b)"), 12),
-    # Tudo que é KS: Coca, Coca Zero, Fanta, Sprite... KS 290ML. Casco de 24.
-    ("KS", re.compile(r"\bKS\b"), 24),
-    # Guaraná 300ML retornável (não confundir com a cerveja litrinho 300ML). Casco de 24.
-    ("Guaraná 300ML", re.compile(r"^GUARANA\b.*\b300ML\b.*\bRET\b"), 24),
-    # Cerveja 300ML retornável (litrinho: Skol, Brahma Chopp, Antarctica, Original...).
-    # A Original Litrinho não tem RET no nome, então LITRINHO também conta.
-    # Todos juntos numa linha só, casco de 24.
-    ("Cerveja 300ML", re.compile(r"^CERV\b(?=.*\b300ML\b)(?=.*\b(RET|LITRINHO)\b)"), 24),
-    # Garrafa 600ML retornável, casco de 24: cervejas (Skol, Brahma, Antarctica, Original,
-    # Amstel, Spaten RET...) e a Cachaça 29 600ML RET, que usa a mesma garrafa.
-    # O RET pode vir antes ou depois do 600ML (CERV SPATEN RET. 600ML).
-    # A Amstel 600ML volta junto com as da Ambev; a Heineken tem casco próprio (abaixo).
-    (
-        "600ML",
-        re.compile(r"^(CERV\b(?!.*\bHEINEKEN\b)|CACHACA 29\b)(?=.*\b600ML\b)(?=.*\bRET\b)"),
-        24,
-    ),
-    # Heineken 600ML: casco próprio, de 24. No mapa ela não tem RET no nome (CERV HEINEKEN 600ML),
-    # então conta toda Heineken 600ML, menos a descartável (DESC).
-    ("Heineken 600ML", re.compile(r"^CERV\b(?=.*\bHEINEKEN\b)(?=.*\b600ML\b)(?!.*\bDESC\b)"), 24),
-    # Cerveja litrão 1L retornável, casco de 12 (Skol, Brahma, Antarctica, Original...).
-    # Amstel e Glacial voltam juntas num casco próprio, também de 12 (linha abaixo).
-    ("Litrão 1L", re.compile(r"^CERV\b(?!.*\b(AMSTEL|GLACIAL)\b)(?=.*\b(1L|1000ML)\b)(?=.*\bRET\b)"), 12),
-    (
-        "Litrão Amstel e Glacial",
-        re.compile(r"^CERV\b(?=.*\b(AMSTEL|GLACIAL)\b)(?=.*\b(1L|1000ML)\b)(?=.*\bRET\b)"),
-        12,
-    ),
-    # Destilados retornáveis (garrafa de vidro), todos numa linha só, casco de 12:
-    # Cachaça 51 965ML (normal, Ouro, Seleção), Velho Barreiro 910ML, Villa Velha 965ML,
-    # Cachaça 61 970ML, Vodka Moscowita 965ML, Cachaça Jamel 965ML
-    # e os Record de 900/960ML (o Corote Record e a Vodka Record 500ML não contam).
-    (
-        "Destilados",
-        re.compile(
-            r"^(CACHACA|AGUARDENTE)\b.*\b51\b.*\b965ML\b"
-            r"|\bVELHO BARREIRO\b.*\b910ML\b"
-            r"|\bVILL?A VELHA\b.*\b965ML\b"
-            r"|^CACHACA 61\b.*\b970ML\b"
-            r"|\bMOSCOWITA\b.*\b965ML\b"
-            r"|^CACHACA JAMEL\b.*\b965ML\b"
-            r"|^RECORD\b.*\b(900|960)ML\b"
-        ),
-        12,  # o casco leva 12 garrafas
-    ),
-]
+# A folha mostra, no fim (abaixo do TOTAL), quanto de cada vasilhame deve voltar.
+# Quais produtos voltam em qual casco fica no vasilhames.csv (editável no Excel):
+#     produto,vasilhame,garrafas_por_casco
+#     COCA COLA KS 290ML RET,KS,24
+# - produto: o nome do cadastro SEM a embalagem (como no mapa_ordem.csv);
+# - vasilhame: o nome da linha na folha; produtos com o mesmo nome somam juntos;
+#   vazio = o produto não tem vasilhame (e não gera o aviso de retornável esquecido);
+# - garrafas_por_casco: o programa soma as garrafas e divide por este número.
+# A ordem das linhas na folha é a ordem em que cada vasilhame aparece no arquivo.
+RE_PARECE_RETORNAVEL = re.compile(r"\b(RET|KS|LITRINHO)\b")
 
 
-def tipo_vasilhame(base):
-    """Nome do vasilhame do produto ('KS', 'Refri 2L'...), ou None se não é um deles."""
-    k = _sem_acento(chave(base))
-    for nome, regra, _ in TIPOS_VASILHAME:
-        if regra.search(k):
-            return nome
+def _chave_vasilhame(base):
+    return _sem_acento(chave(base))
+
+
+def le_vasilhames(caminho):
+    """Lê o vasilhames.csv. Devolve um dict:
+    produtos = {chave do produto: nome do vasilhame, ou None se não tem vasilhame};
+    casco = {nome do vasilhame: garrafas por casco}; ordem = nomes na ordem do arquivo.
+    Levanta RuntimeError com a linha do problema se o arquivo estiver errado."""
+    regras = {"produtos": {}, "casco": {}, "ordem": []}
+    if not caminho:
+        return regras
+    nome_arq = os.path.basename(caminho)
+    with open(caminho, encoding="utf-8-sig", newline="") as f:
+        leitor = csv.DictReader(f, delimiter=_separador_csv(f))
+        cab = [c.strip().lower() for c in (leitor.fieldnames or [])]
+        if not {"produto", "vasilhame", "garrafas_por_casco"} <= set(cab):
+            raise RuntimeError(
+                f"O {nome_arq} precisa das colunas: produto, vasilhame, garrafas_por_casco."
+            )
+        for n_linha, r in enumerate(leitor, start=2):
+            r = {(k or "").strip().lower(): (v or "").strip() for k, v in r.items()}
+            produto, vasilhame, casco = r["produto"], r["vasilhame"], r["garrafas_por_casco"]
+            if not produto:
+                continue
+            k = _chave_vasilhame(produto)
+            if not vasilhame:
+                regras["produtos"][k] = None
+                continue
+            try:
+                casco = int(float(casco.replace(",", ".")))
+                if casco <= 0:
+                    raise ValueError
+            except ValueError:
+                raise RuntimeError(
+                    f"{nome_arq}, linha {n_linha} ({produto}): 'garrafas_por_casco' precisa ser "
+                    f"um número maior que zero (está '{casco}')."
+                )
+            if vasilhame in regras["casco"] and regras["casco"][vasilhame] != casco:
+                raise RuntimeError(
+                    f"{nome_arq}, linha {n_linha} ({produto}): o vasilhame '{vasilhame}' está com "
+                    f"{casco} garrafas por casco, mas numa linha anterior está com "
+                    f"{regras['casco'][vasilhame]}. Use o mesmo número em todas as linhas dele."
+                )
+            if vasilhame not in regras["casco"]:
+                regras["casco"][vasilhame] = casco
+                regras["ordem"].append(vasilhame)
+            regras["produtos"][k] = vasilhame
+    return regras
+
+
+def _separador_csv(f):
+    """Vírgula ou ponto e vírgula (o Excel em português salva CSV com ';')."""
+    inicio = f.readline()
+    f.seek(0)
+    return ";" if inicio.count(";") > inicio.count(",") else ","
+
+
+def acha_vasilhames_csv():
+    """vasilhames.csv: primeiro ao lado do programa (editável), depois o que vai dentro do .exe."""
+    cands = [os.path.join(pasta_do_app(), "vasilhames.csv")]
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        cands.append(os.path.join(sys._MEIPASS, "vasilhames.csv"))
+    cands.append(os.path.join(os.getcwd(), "vasilhames.csv"))
+    for c in cands:
+        if os.path.exists(c):
+            return c
     return None
 
 
-def conta_vasilhames(itens, por_ref):
-    """Soma os vasilhames do PDF. Devolve uma lista (na ordem de TIPOS_VASILHAME,
-    só os que aparecem) de dicts:
-    nome = 'KS', 'Refri 2L'...; por_tipo = {'CX': engradados, 'FD': ..., 'UN': garrafas soltas};
-    garrafas = total de garrafas (pelo tamanho da caixa no cadastro);
-    chaves = produtos daquele vasilhame (para achar o lugar na folha);
+def tipo_vasilhame(base, regras):
+    """Nome do vasilhame do produto ('KS', 'Refri 2L'...), ou None se não tem vasilhame."""
+    return regras["produtos"].get(_chave_vasilhame(base))
+
+
+def _base_do_item(it, por_ref):
+    if it["ref"] in por_ref:
+        return por_ref[it["ref"]]
+    return separa_nome(it["nome"])
+
+
+def conta_vasilhames(itens, por_ref, regras):
+    """Soma os vasilhames do PDF. Devolve uma lista (na ordem do vasilhames.csv, só os
+    que aparecem na carga) de dicts:
+    nome = 'KS', 'Refri 2L'...; por_tipo = {'CX': cascos cheios, 'UN': garrafas soltas};
+    garrafas = total de garrafas; chaves = produtos daquele vasilhame;
     sem_tamanho = produtos cuja embalagem não diz quantas garrafas tem."""
     contas = {}
     for it in itens:
-        if it["ref"] in por_ref:
-            base, tipo, arr = por_ref[it["ref"]]
-        else:
-            base, tipo, arr = separa_nome(it["nome"])
-        nome = tipo_vasilhame(base)
+        base, tipo, arr = _base_do_item(it, por_ref)
+        nome = tipo_vasilhame(base, regras)
         if not nome:
             continue
         v = contas.setdefault(
@@ -450,28 +472,35 @@ def conta_vasilhames(itens, por_ref):
         v["chaves"].add(chave(base))
         q = it["qtd"]
         if tipo == "UN":
-            v["por_tipo"]["UN"] = v["por_tipo"].get("UN", 0) + q
             v["garrafas"] += q
         elif tipo in ("CX", "FD") and arr:
-            v["por_tipo"][tipo] = v["por_tipo"].get(tipo, 0) + q
             v["garrafas"] += q * arr
         else:
             v["sem_tamanho"].append(nome_bonito(base))
     inteiro = lambda x: int(x) if float(x).is_integer() else x
     saida = []
-    for nome, _, por_casco in TIPOS_VASILHAME:
+    for nome in regras["ordem"]:
         if nome in contas:
             v = contas[nome]
             v["garrafas"] = inteiro(v["garrafas"])
-            if por_casco:
-                # Ex.: Refri 2L: 7 FD 6X1 = 42 garrafas = 3 cascos de 12 + 6 garrafas soltas.
-                cascos, soltas = divmod(v["garrafas"], por_casco)
-                v["por_tipo"] = {t: inteiro(q) for t, q in (("CX", cascos), ("UN", soltas)) if q}
-            else:
-                v["por_tipo"] = {t: inteiro(q) for t, q in v["por_tipo"].items()}
+            # Ex.: Refri 2L: 7 FD 6X1 = 42 garrafas = 3 cascos de 12 + 6 garrafas soltas.
+            cascos, soltas = divmod(v["garrafas"], regras["casco"][nome])
+            v["por_tipo"] = {t: inteiro(q) for t, q in (("CX", cascos), ("UN", soltas)) if q}
             v["sem_tamanho"] = sorted(set(v["sem_tamanho"]))
             saida.append(v)
     return saida
+
+
+def retornaveis_sem_vasilhame(itens, por_ref, regras):
+    """Produtos da carga com cara de retornável (RET, KS ou LITRINHO no nome) que não
+    estão no vasilhames.csv: o casco deles não entra na conta, então a tela avisa."""
+    faltando = set()
+    for it in itens:
+        base = _base_do_item(it, por_ref)[0]
+        k = _chave_vasilhame(base)
+        if RE_PARECE_RETORNAVEL.search(k) and k not in regras["produtos"]:
+            faltando.add(nome_bonito(base))
+    return sorted(faltando)
 
 
 def texto_vasilhame(v):
@@ -861,7 +890,9 @@ def acha_cadastro(pasta_pdf, pasta_script):
     return None
 
 
-def processar(pdf, cadastro=None, apelidos_csv=None, ordem="mapa", saida_dir=None, mapa_csv=None):
+def processar(
+    pdf, cadastro=None, apelidos_csv=None, ordem="mapa", saida_dir=None, mapa_csv=None, vasilhames_csv=None
+):
     """Faz tudo: lê PDF e cadastro, monta a folha e salva o Excel.
     Devolve um dicionário com o resultado (usado pelo terminal e pela janela).
     Levanta RuntimeError com uma mensagem clara quando não dá para continuar."""
@@ -892,7 +923,10 @@ def processar(pdf, cadastro=None, apelidos_csv=None, ordem="mapa", saida_dir=Non
     linhas, nao_cad, sem_tipo, fora_do_mapa = monta_linhas(
         itens, por_ref, variantes, apelidos, ordem, ordem_mapa
     )
-    vasilhames = conta_vasilhames(itens, por_ref)
+    vasilhames_csv = vasilhames_csv or acha_vasilhames_csv()
+    regras_vas = le_vasilhames(vasilhames_csv)
+    vasilhames = conta_vasilhames(itens, por_ref, regras_vas)
+    ret_sem_vasilhame = retornaveis_sem_vasilhame(itens, por_ref, regras_vas)
 
     soma = sum(i["qtd"] for i in itens)
     rotulo, dia = monta_rotulo(pdf, grupo)
@@ -934,6 +968,8 @@ def processar(pdf, cadastro=None, apelidos_csv=None, ordem="mapa", saida_dir=Non
         "ok": ok,
         "historico": historico,
         "vasilhames": vasilhames,
+        "ret_sem_vasilhame": ret_sem_vasilhame,
+        "sem_vasilhames_csv": not vasilhames_csv,
         "aviso_historico": aviso_historico,
         "nao_cadastrados": nao_cad,
         "sem_tipo": sorted(set(sem_tipo)),
@@ -959,10 +995,11 @@ def main():
     )
     ap.add_argument("--saida", help="pasta de saída (padrão: a mesma do PDF)")
     ap.add_argument("--mapa", help="arquivo mapa_ordem.csv (padrão: o que está ao lado do programa)")
+    ap.add_argument("--vasilhames", help="arquivo vasilhames.csv (padrão: o que está ao lado do programa)")
     a = ap.parse_args()
 
     try:
-        r = processar(a.pdf, a.cadastro, a.apelidos, a.ordem, a.saida, a.mapa)
+        r = processar(a.pdf, a.cadastro, a.apelidos, a.ordem, a.saida, a.mapa, a.vasilhames)
     except RuntimeError as e:
         sys.exit(str(e))
 
@@ -1000,6 +1037,12 @@ def main():
             print(f"Atenção - {v['nome']} sem tamanho de caixa no cadastro (não entrou nas garrafas):")
             for n in v["sem_tamanho"]:
                 print("  -", n)
+    if r["sem_vasilhames_csv"]:
+        print("\nAtenção: não achei o vasilhames.csv; a folha saiu sem o bloco de vasilhames.")
+    if r["ret_sem_vasilhame"]:
+        print("\nAtenção - parecem retornáveis mas NÃO estão no vasilhames.csv (o casco não entrou na conta):")
+        for n in r["ret_sem_vasilhame"]:
+            print("  -", n)
     if r["aviso_historico"]:
         print("\nAtenção: " + r["aviso_historico"])
     print(f"\nArquivo gerado: {r['saida']}")

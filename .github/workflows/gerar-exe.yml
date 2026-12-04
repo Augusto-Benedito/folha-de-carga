@@ -31,6 +31,7 @@ jobs:
         run: >
           pyinstaller --onefile --windowed --name FolhaDeCarga
           --add-data "mapa_ordem.csv;."
+          --add-data "vasilhames.csv;."
           folha_carga_app.py
       - uses: actions/upload-artifact@v4
         with:
