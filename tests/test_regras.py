@@ -541,3 +541,25 @@ def test_litrao_amstel_e_glacial_voltam_juntos():
         # Amstel 12 + Glacial 15 = 27 garrafas = 2 cascos de 12 + 3 soltas.
         ("Vasilhame Litrão Amstel e Glacial que volta (27 garrafas)", "2 CX + 3 UN"),
     ]
+
+
+def test_coca_1l_ret_casco_de_12_e_coca_ns_200ml_casco_de_24():
+    assert core.tipo_vasilhame("COCA COLA 1L RET") == "Coca 1L"
+    assert core.tipo_vasilhame("COCA COLA NS 200ML RET") == "Coca NS 200ML"
+    assert core.tipo_vasilhame("COCA COLA 1L") is None  # 1L descartável não volta
+    assert core.tipo_vasilhame("COCA COLA 200ML") is None  # 200ML descartável não volta
+    cadastro = {
+        "1": "COCA COLA 2L RET FD 6X1",
+        "2": "COCA COLA 1L RET FD 6X1",
+        "3": "COCA COLA NS 200ML RET CX 24X1",
+        "4": "COCA COLA NS 200ML RET UN",
+        "5": "COCA COLA KS 290ML RET CX 24X1",
+    }
+    itens = [{"ref": r, "nome": "", "qtd": q} for r, q in (("1", 2.0), ("2", 3.0), ("3", 1.0), ("4", 6.0), ("5", 1.0))]
+    # Na ordem do mapa: 2L, 1L, NS, KS.
+    assert [core.texto_vasilhame(v) for v in core.conta_vasilhames(itens, _por_ref(cadastro))] == [
+        ("Vasilhame Refri 2L que volta (12 garrafas)", "1 CX"),
+        ("Vasilhame Coca 1L que volta (18 garrafas)", "1 CX + 6 UN"),      # 3 x 6 = 18 = 12 + 6
+        ("Vasilhame Coca NS 200ML que volta (30 garrafas)", "1 CX + 6 UN"),  # 24 + 6 = 30
+        ("Vasilhame KS que volta (24 garrafas)", "1 CX"),
+    ]

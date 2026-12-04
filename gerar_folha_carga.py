@@ -371,6 +371,10 @@ TIPOS_VASILHAME = [
     # Todo refrigerante 2L retornável (Coca, Coca Zero, Fanta...). O casco leva 12 garrafas,
     # mesmo vendendo em FD 6X1.
     ("Refri 2L", re.compile(r"^(?!CERV\b)(?=.*\b2L\b)(?=.*\bRET\b)"), 12),
+    # Coca-Cola 1L retornável. Casco de 12.
+    ("Coca 1L", re.compile(r"^COCA\b(?=.*\b1L\b)(?=.*\bRET\b)"), 12),
+    # Coca-Cola NS 200ML retornável. Casco de 24.
+    ("Coca NS 200ML", re.compile(r"^COCA\b(?=.*\bNS\b)(?=.*\b200ML\b)(?=.*\bRET\b)"), 24),
     # Tudo que é KS: Coca, Coca Zero, Fanta, Sprite... KS 290ML. Casco de 24.
     ("KS", re.compile(r"\bKS\b"), 24),
     # Guaraná 300ML retornável (não confundir com a cerveja litrinho 300ML). Casco de 24.
