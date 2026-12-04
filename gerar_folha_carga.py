@@ -377,12 +377,17 @@ TIPOS_VASILHAME = [
     ("Coca NS 200ML", re.compile(r"^COCA\b(?=.*\bNS\b)(?=.*\b200ML\b)(?=.*\bRET\b)"), 24),
     # Tudo que é KS: Coca, Coca Zero, Fanta, Sprite... KS 290ML. Casco de 24.
     ("KS", re.compile(r"\bKS\b"), 24),
-    # Guaraná 300ML retornável (não confundir com a cerveja litrinho 300ML). Casco de 24.
-    ("Guaraná 300ML", re.compile(r"^GUARANA\b.*\b300ML\b.*\bRET\b"), 24),
-    # Cerveja 300ML retornável (litrinho: Skol, Brahma Chopp, Antarctica, Original...).
+    # Garrafa 300ML retornável, casco de 24: o Guaraná 300ML RET e as cervejas litrinho
+    # (Skol, Brahma Chopp, Antarctica, Original...) usam o mesmo vasilhame.
     # A Original Litrinho não tem RET no nome, então LITRINHO também conta.
-    # Todos juntos numa linha só, casco de 24.
-    ("Cerveja 300ML", re.compile(r"^CERV\b(?=.*\b300ML\b)(?=.*\b(RET|LITRINHO)\b)"), 24),
+    (
+        "300ML",
+        re.compile(
+            r"^GUARANA\b(?=.*\b300ML\b)(?=.*\bRET\b)"
+            r"|^CERV\b(?=.*\b300ML\b)(?=.*\b(RET|LITRINHO)\b)"
+        ),
+        24,
+    ),
     # Garrafa 600ML retornável, casco de 24: cervejas (Skol, Brahma, Antarctica, Original,
     # Amstel, Spaten RET...) e a Cachaça 29 600ML RET, que usa a mesma garrafa.
     # O RET pode vir antes ou depois do 600ML (CERV SPATEN RET. 600ML).

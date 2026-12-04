@@ -67,8 +67,7 @@ A coluna `base` é o nome do cadastro **sem** a embalagem (FD 12X1, CX 24X1, UN.
   - **Coca 1L**: Coca-Cola 1L RET. Casco de **12 garrafas**.
   - **Coca NS 200ML**: Coca-Cola NS 200ML RET. Casco de **24 garrafas**.
   - **KS**: todo produto com "KS" no nome (Coca KS, Coca Zero KS, Fanta KS, Sprite KS...). Casco de **24 garrafas**. Meia caixa (12 UN) sai como `12 UN`; duas meias caixas fecham `1 CX`.
-  - **Guaraná 300ML**: Guaraná 300ML RET (a cerveja litrinho 300ML tem linha própria). O casco leva **24 garrafas**: soma as garrafas e divide por 24.
-  - **Cerveja 300ML**: os litrinhos retornáveis (Skol, Brahma Chopp, Antarctica, Original Litrinho). A Original Litrinho entra mesmo sem RET no nome. Todos juntos numa linha só, casco de **24 garrafas** (soma as garrafas e divide por 24).
+  - **300ML**: o Guaraná 300ML RET e as cervejas litrinho (Skol, Brahma Chopp, Antarctica, Original Litrinho) usam o mesmo vasilhame, numa linha só. A Original Litrinho entra mesmo sem RET no nome. Casco de **24 garrafas**.
   - **600ML**: toda cerveja 600ML com RET no nome (Skol, Brahma, Antarctica, Original, Amstel, Sub-Zero, Spaten RET...) e a **Cachaça 29 600ML RET**, que usa a mesma garrafa. A Amstel volta junto com as da Ambev. A Spaten DESC (descartável) não conta. Casco de **24 garrafas**.
   - **Heineken 600ML**: casco próprio de **24**, linha separada (conta toda Heineken 600ML, menos a DESC).
   - **Litrão 1L**: toda cerveja 1L com RET no nome (Skol, Brahma, Antarctica, Original). Casco de **12 garrafas**.

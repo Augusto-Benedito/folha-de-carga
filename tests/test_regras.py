@@ -248,15 +248,15 @@ def test_tipo_de_vasilhame_pelo_nome():
     assert core.tipo_vasilhame("COCA COLA ZERO 2L RET") == "Refri 2L"
     assert core.tipo_vasilhame("FANTA LARANJA 2L RET") == "Refri 2L"
     assert core.tipo_vasilhame("FANTA UVA 2L RET") == "Refri 2L"
-    assert core.tipo_vasilhame("GUARANA ANTARCTICA 300ML RET") == "Guaraná 300ML"
-    assert core.tipo_vasilhame("GUARANÁ ANTARCTICA 300ML RET") == "Guaraná 300ML"
+    assert core.tipo_vasilhame("GUARANA ANTARCTICA 300ML RET") == "300ML"
+    assert core.tipo_vasilhame("GUARANÁ ANTARCTICA 300ML RET") == "300ML"
     # Não são vasilhame (por enquanto):
     assert core.tipo_vasilhame("COCA COLA 2L") is None  # 2L descartável
-    # Cerveja litrinho 300ML é vasilhame próprio, não entra no Guaraná 300ML:
-    assert core.tipo_vasilhame("CERV ANTARCTICA 300ML RET.") == "Cerveja 300ML"
-    assert core.tipo_vasilhame("CERV SKOL 300ML RET.") == "Cerveja 300ML"
-    assert core.tipo_vasilhame("CERV BRAHMA CHOPP 300ML RET.") == "Cerveja 300ML"
-    assert core.tipo_vasilhame("CERV ORIGINAL LITRINHO 300ML") == "Cerveja 300ML"  # sem RET no nome
+    # Cerveja litrinho 300ML usa o mesmo vasilhame do Guaraná 300ML:
+    assert core.tipo_vasilhame("CERV ANTARCTICA 300ML RET.") == "300ML"
+    assert core.tipo_vasilhame("CERV SKOL 300ML RET.") == "300ML"
+    assert core.tipo_vasilhame("CERV BRAHMA CHOPP 300ML RET.") == "300ML"
+    assert core.tipo_vasilhame("CERV ORIGINAL LITRINHO 300ML") == "300ML"  # sem RET no nome
     # Cervejas 600ML e litrão retornáveis:
     assert core.tipo_vasilhame("CERV SKOL 600ML RET") == "600ML"
     assert core.tipo_vasilhame("CERV BRAHMA CHOPP 600ML RET.") == "600ML"
@@ -298,15 +298,16 @@ def test_vasilhame_refri_2l_conta_exata_e_unidades():
     assert core.texto_vasilhame(v) == ("Vasilhame Refri 2L que volta (5 garrafas)", "5 UN")
 
 
-def test_vasilhame_guarana_300ml():
-    v = _vasilhames()["Guaraná 300ML"]
-    # 7 engradados de 24 = 168, mais 3 soltas. A cerveja Antarctica 300ML não conta.
-    assert core.texto_vasilhame(v) == ("Vasilhame Guaraná 300ML que volta (171 garrafas)", "7 CX + 3 UN")
+def test_vasilhame_300ml_junta_guarana_e_cerveja_litrinho():
+    v = _vasilhames()["300ML"]
+    # Guaraná: 7 caixas de 24 + 3 soltas = 171; mais a caixa de 23 da cerveja Antarctica 300ML
+    # (mesmo vasilhame) = 194 garrafas = 8 cascos de 24 + 2 soltas.
+    assert core.texto_vasilhame(v) == ("Vasilhame 300ML que volta (194 garrafas)", "8 CX + 2 UN")
 
 
 def test_vasilhames_na_ordem_do_mapa():
     assert [v["nome"] for v in core.conta_vasilhames(ITENS_RET, _por_ref(CADASTRO_RET))] == [
-        "Refri 2L", "KS", "Guaraná 300ML", "Cerveja 300ML"
+        "Refri 2L", "KS", "300ML"
     ]
 
 
@@ -387,7 +388,7 @@ def test_guarana_300ml_casco_de_24_garrafas():
     # 30 garrafas soltas + 1 caixa de 12 = 42 garrafas = 1 casco de 24 + 18 soltas.
     itens = [{"ref": "1", "nome": "", "qtd": 30.0}, {"ref": "2", "nome": "", "qtd": 1.0}]
     v = core.conta_vasilhames(itens, _por_ref(cadastro))[0]
-    assert core.texto_vasilhame(v) == ("Vasilhame Guaraná 300ML que volta (42 garrafas)", "1 CX + 18 UN")
+    assert core.texto_vasilhame(v) == ("Vasilhame 300ML que volta (42 garrafas)", "1 CX + 18 UN")
 
 
 def test_cerveja_300ml_casco_de_24_garrafas():
@@ -399,7 +400,7 @@ def test_cerveja_300ml_casco_de_24_garrafas():
     # 1 caixa de 23 + 1 caixa de 23 + 2 soltas = 48 garrafas = 2 cascos de 24.
     itens = [{"ref": "1", "nome": "", "qtd": 1.0}, {"ref": "2", "nome": "", "qtd": 1.0}, {"ref": "3", "nome": "", "qtd": 2.0}]
     v = core.conta_vasilhames(itens, _por_ref(cadastro))[0]
-    assert core.texto_vasilhame(v) == ("Vasilhame Cerveja 300ML que volta (48 garrafas)", "2 CX")
+    assert core.texto_vasilhame(v) == ("Vasilhame 300ML que volta (48 garrafas)", "2 CX")
 
 
 def test_item_fora_do_mapa_nao_cria_secao_repetida(tmp_path):
@@ -500,8 +501,7 @@ def test_vasilhames_ficam_no_fim_da_folha_abaixo_do_total(tmp_path):
         "VASILHAMES QUE DEVEM VOLTAR",
         "Vasilhame Refri 2L que volta (42 garrafas)",
         "Vasilhame KS que volta (245 garrafas)",
-        "Vasilhame Guaraná 300ML que volta (171 garrafas)",
-        "Vasilhame Cerveja 300ML que volta (23 garrafas)",
+        "Vasilhame 300ML que volta (194 garrafas)",
         "Vasilhame 600ML que volta (78 garrafas)",
         "Vasilhame Litrão 1L que volta (24 garrafas)",
         "Vasilhame Destilados que volta (2 garrafas)",
