@@ -510,6 +510,11 @@ def texto_vasilhame(v):
 
 
 # --------------------------------------------------------------------------
+# Tamanho da letra da folha (em pontos, como no Excel) e a menor altura de linha em que
+# ela cabe sem cortar.
+TAMANHO_FONTE = 10
+ALTURA_MIN_LINHA = 14.0
+
 # Quadradinho de cada linha, para quem carrega ir marcando o que já subiu no caminhão.
 CAIXINHA = "☐"
 LARGURA_CAIXINHA = 5
@@ -542,9 +547,13 @@ def escreve_xlsx(linhas, saida, data, grupo, total_pdf, titulo=None, vasilhames=
     linha_fim = linha_total + (1 + len(vas) if vas else 0)
     # Linhas que imprimem, fora o cabeçalho (que se repete em cada página).
     por_pagina = math.ceil((linha_fim - 1) / 2)
-    altura = min(20.0, 730.0 / (por_pagina + 1))
-    fonte = max(7, min(12, round(altura * 0.62)))
-    aviso_fonte = altura < 11
+    # Fonte fixa em 10. A altura das linhas acompanha a quantidade de itens para caber em
+    # uma folha frente e verso, mas nunca fica menor que ALTURA_MIN_LINHA (senão a letra
+    # corta). Se nem assim couber, a folha passa de 2 páginas e a tela avisa.
+    altura_ideal = 730.0 / (por_pagina + 1)
+    altura = max(ALTURA_MIN_LINHA, min(20.0, altura_ideal))
+    fonte = TAMANHO_FONTE
+    aviso_fonte = altura_ideal < ALTURA_MIN_LINHA
 
     borda = Side(style="thin", color="000000")
     caixa = Border(left=borda, right=borda, top=borda, bottom=borda)
@@ -1028,7 +1037,7 @@ def main():
         for n in r["fora_do_mapa"]:
             print("  -", n)
     if r["fonte_pequena"]:
-        print("\nAtenção: muitos itens, a fonte ficou pequena. Considere imprimir em 3 páginas.")
+        print("\nAtenção: muitos itens; com a fonte 10 a folha não cabe em uma folha frente e verso (vai para 3 páginas).")
     if r["vasilhames"]:
         print()
     for v in r["vasilhames"]:

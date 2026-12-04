@@ -13,6 +13,11 @@ O programa lê o PDF **"Relatório de produtos - Pré-Venda"** do sistema e gera
 
 A planilha `Carga ... .xlsx` é salva na mesma pasta do PDF. Na tela aparece **CONFERÊNCIA OK** quando a soma da folha bate com o total do rodapé do sistema, e os avisos (produto fora do cadastro, embalagem não reconhecida, item fora do mapa).
 
+Depois de gerar, dá para escolher:
+
+- **Imprimir**: manda a folha direto para a impressora padrão do Windows (precisa do Excel instalado). O programa pergunta antes de imprimir, e avisa de novo se a conferência não bateu. Para sair frente e verso, a impressora padrão tem que estar configurada para imprimir nos dois lados.
+- **Abrir planilha**: abre a folha no Excel para conferir ou imprimir por lá.
+
 ### Histórico de cargas
 
 Cada folha gerada ganha uma linha no **`Histórico de cargas.xlsx`**, na mesma pasta das folhas. As linhas ficam em ordem cronológica: a mais nova sempre vai no fim. Cada linha tem a hora em que a folha foi gerada, a data e o nome do mapa, o número de linhas, os volumes, o total do sistema e a conferência (OK, NÃO BATEU ou SEM TOTAL). Clicando no nome do arquivo, a folha abre.
@@ -96,6 +101,7 @@ A coluna `base` é o nome do cadastro **sem** a embalagem (FD 12X1, CX 24X1, UN.
   - **Destilados**: Cachaça 51 965ML (normal, Ouro e Seleção), Cachaça Velho Barreiro 910ML, Aguardente Villa Velha 965ML, Cachaça 61 970ML RET, Vodka Moscowita RET 965ML, Cachaça Jamel 965ML e os Record de 900/960ML (Cana e Mel, Canelinha, Menta, Fernet, Amendoim, Coco, Cacau). O Corote Record e a Vodka Record de 500ML não contam. O casco leva **12 garrafas**: soma as garrafas e divide por 12, como no Refri 2L.
 
   Todo vasilhame tem um casco de tamanho fixo: o programa soma as garrafas (caixas e unidades) e divide pelo casco; o que sobra sai como UN. Para incluir ou mudar um vasilhame, edite o `vasilhames.csv` (veja "Vasilhames" acima).
+- **Fonte 10** em toda a folha. A altura das linhas se ajusta para a folha caber em uma folha frente e verso; se o mapa for muito grande, a folha vai para 3 páginas (a fonte não diminui) e a tela avisa.
 - Cada produto tem um quadradinho ☐ na coluna **OK**, para quem carrega ir marcando o que já subiu no caminhão.
 
 ## Pelo terminal

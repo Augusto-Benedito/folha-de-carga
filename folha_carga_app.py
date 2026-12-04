@@ -96,7 +96,7 @@ def texto_detalhes(r):
         L += [f"  - {n}" for n in r["fora_do_mapa"]]
     if r["fonte_pequena"]:
         L.append("")
-        L.append("ATENÇÃO: muitos itens, a fonte ficou pequena. Considere imprimir em 3 páginas.")
+        L.append("ATENÇÃO: muitos itens; com a fonte 10 a folha não cabe em uma folha frente e verso (vai para 3 páginas).")
     if r.get("vasilhames"):
         L.append("")
     for v in r.get("vasilhames") or []:
@@ -121,6 +121,20 @@ def texto_detalhes(r):
     if r.get("historico"):
         L.append(f"Anotado no histórico: {r['historico']}")
     return "\n".join(L)
+
+
+def imprime_no_windows(caminho):
+    """Manda a planilha para a impressora padrão do Windows, do mesmo jeito que o
+    'Imprimir' do botão direito do mouse: o Excel abre, imprime e fecha sozinho, usando
+    a área de impressão, a quebra de página e o cabeçalho que a folha já tem.
+    Devolve None se mandou, ou o texto do erro."""
+    if sys.platform != "win32":
+        return "A impressão direta só funciona no Windows. Use 'Abrir planilha' e imprima pelo Excel."
+    try:
+        os.startfile(caminho, "print")
+    except OSError as e:
+        return f"O Windows não conseguiu imprimir ({e}). Use 'Abrir planilha' e imprima pelo Excel."
+    return None
 
 
 def texto_hist(v):
@@ -209,8 +223,10 @@ class App(tk.Tk):
 
         barra = ttk.Frame(quadro)
         barra.grid(row=9, column=0, columnspan=3, sticky="ew", padx=12, pady=(4, 8))
+        self.btn_imprimir = ttk.Button(barra, text="Imprimir", command=self.imprimir, state="disabled")
+        self.btn_imprimir.pack(side="left")
         self.btn_abrir = ttk.Button(barra, text="Abrir planilha", command=self.abrir_planilha, state="disabled")
-        self.btn_abrir.pack(side="left")
+        self.btn_abrir.pack(side="left", padx=(8, 0))
         self.btn_pasta = ttk.Button(barra, text="Abrir pasta", command=self.abrir_pasta, state="disabled")
         self.btn_pasta.pack(side="left", padx=8)
 
@@ -384,6 +400,7 @@ class App(tk.Tk):
             self.resultado = None
             self.mostra("Não foi possível gerar", "#b00020", str(e))
             self.btn_abrir.config(state="disabled")
+            self.btn_imprimir.config(state="disabled")
             self.btn_pasta.config(state="disabled")
             if "cadastro" in str(e).lower():
                 messagebox.showwarning("Cadastro", str(e))
@@ -395,6 +412,7 @@ class App(tk.Tk):
                 "Copie este texto e envie para quem faz manutenção:\n\n" + traceback.format_exc(),
             )
             self.btn_abrir.config(state="disabled")
+            self.btn_imprimir.config(state="disabled")
             self.btn_pasta.config(state="disabled")
         else:
             self.resultado = r
@@ -415,10 +433,30 @@ class App(tk.Tk):
             if r.get("historico"):
                 self._usa_pasta_hist(os.path.dirname(r["historico"]))
             self.btn_abrir.config(state="normal")
+            self.btn_imprimir.config(state="normal")
             self.btn_pasta.config(state="normal")
         finally:
             self.btn_gerar.config(state="normal")
             self.config(cursor="")
+
+    def imprimir(self):
+        if not self.resultado:
+            return
+        r = self.resultado
+        pergunta = f"Imprimir a folha na impressora padrão?\n\n{os.path.basename(r['saida'])}"
+        if not r["ok"]:
+            pergunta = "ATENÇÃO: a conferência NÃO BATEU com o sistema.\n\n" + pergunta
+        if not messagebox.askyesno("Imprimir", pergunta, icon="warning" if not r["ok"] else "question"):
+            return
+        erro = imprime_no_windows(r["saida"])
+        if erro:
+            messagebox.showwarning("Imprimir", erro)
+        else:
+            messagebox.showinfo(
+                "Imprimir",
+                "Folha enviada para a impressora.\n\nPara sair frente e verso, a impressora padrão "
+                "precisa estar configurada para imprimir nos dois lados.",
+            )
 
     def abrir_planilha(self):
         if self.resultado:
