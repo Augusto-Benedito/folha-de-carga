@@ -663,3 +663,24 @@ def test_processar_usa_vasilhames_csv_ao_lado_e_avisa_esquecido(tmp_path, monkey
     monkeypatch.setattr(core, "acha_vasilhames_csv", lambda: None)
     r = core.processar(str(tmp_path / "MAPA_A_2026_12_04.pdf"), cadastro=cadastro)
     assert r["sem_vasilhames_csv"] is True and r["vasilhames"] == []
+
+
+def test_fonte_10_em_toda_a_folha(tmp_path):
+    from openpyxl import load_workbook
+
+    def gera(n_itens, nome):
+        cadastro = {str(i): f"PRODUTO TESTE {i} 600ML FD 12X1" for i in range(n_itens)}
+        itens = [{"ref": r, "nome": "", "qtd": 1.0} for r in cadastro]
+        linhas, *_ = linha_de(itens, cadastro)
+        por_pagina, aviso, final = core.escreve_xlsx(linhas, str(tmp_path / nome), "04/12/2026", "A", float(n_itens))
+        ws = load_workbook(final).active
+        tamanhos = {ws.cell(row=r, column=c).font.size for r in range(1, ws.max_row + 1) for c in (1, 2)}
+        alturas = {ws.row_dimensions[r].height for r in range(1, ws.max_row + 1)}
+        return tamanhos, alturas, aviso
+
+    # Poucos itens: fonte 10, linhas mais altas, sem aviso.
+    tamanhos, alturas, aviso = gera(10, "poucos.xlsx")
+    assert tamanhos == {10} and min(alturas) >= core.ALTURA_MIN_LINHA and not aviso
+    # Muitos itens: continua 10 (não diminui), a linha não fica baixa demais e a tela avisa.
+    tamanhos, alturas, aviso = gera(150, "muitos.xlsx")
+    assert tamanhos == {10} and min(alturas) == core.ALTURA_MIN_LINHA and aviso
