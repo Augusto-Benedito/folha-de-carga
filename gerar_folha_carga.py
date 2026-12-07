@@ -926,8 +926,18 @@ CABECALHO_HISTORICO = [
     "Total do sistema",
     "Conferência",
     "Arquivo",
+    "Comentário",
 ]
-LARGURAS_HISTORICO = [19, 14, 26, 15, 10, 16, 14, 50]
+LARGURAS_HISTORICO = [19, 14, 26, 15, 10, 16, 14, 50, 60]
+COL_COMENTARIO = CABECALHO_HISTORICO.index("Comentário") + 1
+
+
+def _garante_coluna_comentario(ws):
+    """Históricos criados antes do comentário não têm a coluna: acrescenta o título."""
+    if _como_texto(ws.cell(row=1, column=COL_COMENTARIO).value) != "Comentário":
+        cel = ws.cell(row=1, column=COL_COMENTARIO, value="Comentário")
+        cel.font = Font(name="Arial", size=10, bold=True)
+        ws.column_dimensions[get_column_letter(COL_COMENTARIO)].width = LARGURAS_HISTORICO[-1]
 
 
 def _numero(v):
@@ -945,6 +955,7 @@ def registra_historico(pasta, saida, mapa, data, n_linhas, soma, total_pdf, ok, 
     if os.path.exists(caminho):
         wb = load_workbook(caminho)
         ws = wb.active
+        _garante_coluna_comentario(ws)
     else:
         wb = Workbook()
         ws = wb.active
@@ -1000,14 +1011,52 @@ def le_historico(pasta):
         return []
     cab = [_como_texto(c) for c in linhas[0]]
     folhas = []
-    for lin in linhas[1:]:
+    for n_linha, lin in enumerate(linhas[1:], start=2):
         if not lin or all(c is None for c in lin):
             continue
-        d = {nome: (lin[i] if i < len(lin) else None) for i, nome in enumerate(cab)}
+        d = {nome: (lin[i] if i < len(lin) else None) for i, nome in enumerate(cab) if nome}
         arquivo = _como_texto(d.get("Arquivo"))
         d["caminho"] = os.path.join(pasta, arquivo) if arquivo else None
+        d["linha"] = n_linha  # linha no Excel, para gravar o comentário
+        d.setdefault("Comentário", None)
         folhas.append(d)
     return folhas
+
+
+def salva_comentario(pasta, linha, arquivo, texto):
+    """Grava o comentário de uma folha no histórico. Confere se a linha ainda é a da
+    mesma folha (RuntimeError se o histórico mudou). PermissionError se estiver aberto."""
+    caminho = os.path.join(pasta, NOME_HISTORICO)
+    wb = load_workbook(caminho)
+    ws = wb.active
+    if _como_texto(ws.cell(row=linha, column=CABECALHO_HISTORICO.index("Arquivo") + 1).value) != (arquivo or ""):
+        raise RuntimeError("O histórico mudou desde que a lista foi lida. Clique em Atualizar e tente de novo.")
+    _garante_coluna_comentario(ws)
+    texto = (texto or "").strip()
+    cel = ws.cell(row=linha, column=COL_COMENTARIO)
+    cel.value = texto or None  # (ws.cell(..., value=None) não apagaria o comentário antigo)
+    cel.font = Font(name="Arial", size=10)
+    cel.alignment = Alignment(wrap_text=True, vertical="top")
+    wb.save(caminho)
+
+
+def pasta_folhas_padrao():
+    """Documentos\\Folhas de Carga (a pasta Documentos de verdade, mesmo se estiver no OneDrive)."""
+    docs = None
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            buf = ctypes.create_unicode_buffer(260)
+            if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0:  # 5 = Meus Documentos
+                docs = buf.value
+        except Exception:
+            docs = None
+    if not docs:
+        docs = os.path.join(os.path.expanduser("~"), "Documents")
+        if not os.path.isdir(docs):
+            docs = os.path.expanduser("~")
+    return os.path.join(docs, "Folhas de Carga")
 
 
 # --------------------------------------------------------------------------

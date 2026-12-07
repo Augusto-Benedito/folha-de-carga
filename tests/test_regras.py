@@ -1,3 +1,4 @@
+import datetime
 import pytest
 """
 Testes das regras da folha de carga. Rodar com:  python -m pytest
@@ -168,8 +169,8 @@ def test_historico_cria_e_acrescenta_em_ordem_cronologica(tmp_path):
     ws = load_workbook(caminho).active
     linhas = [[c.value for c in row] for row in ws.iter_rows()]
     assert linhas[0] == core.CABECALHO_HISTORICO
-    assert linhas[1] == [dia1, "25/11/2026", "Palmeiras", 48, 312, 312, "OK", "Carga Palmeiras - 25-11-2026.xlsx"]
-    assert linhas[2] == [dia2, "26/11/2026", "Grupo A", 55, 270, 271, "NÃO BATEU", "Carga Grupo A - 26-11-2026.xlsx"]
+    assert linhas[1] == [dia1, "25/11/2026", "Palmeiras", 48, 312, 312, "OK", "Carga Palmeiras - 25-11-2026.xlsx", None]
+    assert linhas[2] == [dia2, "26/11/2026", "Grupo A", 55, 270, 271, "NÃO BATEU", "Carga Grupo A - 26-11-2026.xlsx", None]
     assert len(linhas) == 3
 
 
@@ -776,3 +777,50 @@ def test_produto_excluido_vira_fora_do_cadastro(tmp_path, monkeypatch):
     core.salva_ajustes_cadastro({"1": ""}, str(tmp_path / core.NOME_AJUSTES))
     r = _processar_com_pdf_falso(tmp_path, monkeypatch)
     assert r["nao_cadastrados_ref"] == [("1", "COCA COLA 600ML FD 12X1")]
+
+
+# ---- Comentário por folha no histórico ----
+def _hist_com_duas(tmp_path):
+    for i, mapa in enumerate(("Palmeiras", "Grupo A")):
+        core.registra_historico(
+            str(tmp_path), str(tmp_path / f"Carga {mapa}.xlsx"), mapa, "25/11/2026", 10, 100, 100, True,
+            agora=datetime.datetime(2026, 11, 25, 8 + i, 0),
+        )
+
+
+def test_comentario_grava_e_le(tmp_path):
+    _hist_com_duas(tmp_path)
+    f = core.le_historico(str(tmp_path))
+    assert [x["linha"] for x in f] == [2, 3] and f[1]["Comentário"] is None
+    core.salva_comentario(str(tmp_path), 3, "Carga Grupo A.xlsx", "Faltou 2 CX de Skol\nMotorista João")
+    f = core.le_historico(str(tmp_path))
+    assert f[1]["Comentário"] == "Faltou 2 CX de Skol\nMotorista João" and f[0]["Comentário"] is None
+    core.salva_comentario(str(tmp_path), 3, "Carga Grupo A.xlsx", "   ")  # apagar
+    assert core.le_historico(str(tmp_path))[1]["Comentário"] is None
+
+
+def test_comentario_recusa_linha_de_outra_folha(tmp_path):
+    _hist_com_duas(tmp_path)
+    with pytest.raises(RuntimeError):
+        core.salva_comentario(str(tmp_path), 2, "Carga Grupo A.xlsx", "errado")
+
+
+def test_historico_antigo_ganha_coluna_comentario(tmp_path):
+    from openpyxl import Workbook, load_workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.append(core.CABECALHO_HISTORICO[:-1])  # como era antes: sem Comentário
+    ws.append([datetime.datetime(2026, 11, 20, 8), "20/11/2026", "Velho", 5, 50, 50, "OK", "Carga Velho.xlsx"])
+    wb.save(tmp_path / core.NOME_HISTORICO)
+    assert core.le_historico(str(tmp_path))[0]["Comentário"] is None
+    core.salva_comentario(str(tmp_path), 2, "Carga Velho.xlsx", "ok")
+    core.registra_historico(str(tmp_path), str(tmp_path / "Carga Novo.xlsx"), "Novo", "", 1, 1, 1, True)
+    ws = load_workbook(tmp_path / core.NOME_HISTORICO).active
+    assert ws.cell(row=1, column=9).value == "Comentário"
+    assert [x["Comentário"] for x in core.le_historico(str(tmp_path))] == ["ok", None]
+
+
+def test_pasta_padrao_em_documentos():
+    p = core.pasta_folhas_padrao()
+    assert os.path.basename(p) == "Folhas de Carga"

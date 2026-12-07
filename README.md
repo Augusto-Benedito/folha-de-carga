@@ -11,7 +11,7 @@ O programa lê o PDF **"Relatório de produtos - Pré-Venda"** do sistema e gera
 3. Na primeira vez, escolha o cadastro de produtos (`relatorio_Lista_de_produtos...xlsx`). O programa lembra dele depois.
 4. Clique em **GERAR FOLHA**.
 
-A planilha `Carga ... .xlsx` é salva na mesma pasta do PDF. Na tela aparece **CONFERÊNCIA OK** quando a soma da folha bate com o total do rodapé do sistema, e os avisos (produto fora do cadastro, embalagem não reconhecida, item fora do mapa).
+Todas as folhas ficam numa pasta só: **Documentos\Folhas de Carga** (o programa cria a pasta sozinho). Para usar outra, clique em **Trocar pasta...** (item 4 da tela, ou na aba Histórico); o programa lembra da escolha. A planilha `Carga ... .xlsx` vai para essa pasta. Na tela aparece **CONFERÊNCIA OK** quando a soma da folha bate com o total do rodapé do sistema, e os avisos (produto fora do cadastro, embalagem não reconhecida, item fora do mapa).
 
 Depois de gerar, dá para escolher:
 
@@ -21,6 +21,10 @@ Depois de gerar, dá para escolher:
 ### Histórico de cargas
 
 Cada folha gerada ganha uma linha no **`Histórico de cargas.xlsx`**, na mesma pasta das folhas. As linhas ficam em ordem cronológica: a mais nova sempre vai no fim. Cada linha tem a hora em que a folha foi gerada, a data e o nome do mapa, o número de linhas, os volumes, o total do sistema e a conferência (OK, NÃO BATEU ou SEM TOTAL). Clicando no nome do arquivo, a folha abre.
+
+O histórico fica na pasta das folhas (Documentos\Folhas de Carga). Folhas antigas, geradas ao lado dos PDFs, continuam onde estavam, com o histórico de lá: para ver, use **Trocar pasta...** e aponte para a pasta antiga (lembre de voltar depois, porque as folhas novas vão para a pasta escolhida).
+
+**Comentários:** cada folha tem um comentário (ex.: "faltou 2 CX de Skol", "motorista João"). Na aba Histórico, selecione a folha, escreva na caixa **Comentário da folha selecionada** e clique em **Salvar comentário** (ou Ctrl+Enter). O comentário aparece na última coluna da lista e fica salvo no `Histórico de cargas.xlsx`, na coluna **Comentário**. Dois cliques na coluna Comentário levam direto para a caixa. Se você trocar de folha sem salvar, o programa pergunta. Para apagar um comentário, apague o texto e salve. Históricos antigos ganham a coluna sozinhos.
 
 No programa, a aba **Histórico** mostra essa lista: a folha que não bateu aparece em vermelho, e a folha cujo arquivo foi apagado ou movido aparece em cinza. Dois cliques numa linha abrem a folha. A aba usa a pasta da última folha gerada. Para ver outra pasta, clique em **Trocar pasta...**.
 

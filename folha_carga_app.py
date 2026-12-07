@@ -162,7 +162,7 @@ class App(tk.Tk):
     def __init__(self, pdf_inicial=None):
         super().__init__()
         self.title("Folha de Carga")
-        self.minsize(820, 520)
+        self.minsize(860, 600)
         self.cfg = le_config()
         self.resultado = None
 
@@ -171,6 +171,9 @@ class App(tk.Tk):
         ordem_salva = self.cfg.get("ordem_v2", "mapa")
         nome_ordem = next((k for k, v in ORDENS.items() if v == ordem_salva), list(ORDENS)[0])
         self.var_ordem = tk.StringVar(value=nome_ordem)
+        # Todas as folhas (e o histórico) ficam numa pasta só: Documentos\Folhas de Carga,
+        # ou a que for escolhida em "Trocar pasta...".
+        self.var_pasta_hist = tk.StringVar(value=self.cfg.get("pasta_folhas") or core.pasta_folhas_padrao())
 
         self._monta()
         if pdf_inicial and os.path.exists(pdf_inicial):
@@ -226,18 +229,28 @@ class App(tk.Tk):
             quadro, textvariable=self.var_ordem, values=list(ORDENS), state="readonly"
         ).grid(row=5, column=0, columnspan=3, sticky="ew", **pad)
 
+        ttk.Label(quadro, text="4. Pasta onde as folhas ficam guardadas", font=("Segoe UI", 10, "bold")).grid(
+            row=6, column=0, columnspan=3, sticky="w", **pad
+        )
+        ttk.Entry(quadro, textvariable=self.var_pasta_hist, state="readonly").grid(
+            row=7, column=0, columnspan=2, sticky="ew", **pad
+        )
+        ttk.Button(quadro, text="Trocar pasta...", command=self.escolhe_pasta_hist).grid(
+            row=7, column=2, sticky="e", **pad
+        )
+
         self.btn_gerar = ttk.Button(quadro, text="GERAR FOLHA", command=self.gerar)
-        self.btn_gerar.grid(row=6, column=0, columnspan=3, sticky="ew", padx=12, pady=(14, 6), ipady=8)
+        self.btn_gerar.grid(row=8, column=0, columnspan=3, sticky="ew", padx=12, pady=(14, 6), ipady=8)
 
         self.lbl_status = tk.Label(quadro, text="", font=("Segoe UI", 13, "bold"), anchor="w")
-        self.lbl_status.grid(row=7, column=0, columnspan=3, sticky="ew", padx=12, pady=(6, 2))
+        self.lbl_status.grid(row=9, column=0, columnspan=3, sticky="ew", padx=12, pady=(6, 2))
 
         self.txt = tk.Text(quadro, height=12, wrap="word", font=("Consolas", 9), state="disabled")
-        self.txt.grid(row=8, column=0, columnspan=3, sticky="nsew", padx=12, pady=4)
-        quadro.rowconfigure(8, weight=1)
+        self.txt.grid(row=10, column=0, columnspan=3, sticky="nsew", padx=12, pady=4)
+        quadro.rowconfigure(10, weight=1)
 
         barra = ttk.Frame(quadro)
-        barra.grid(row=9, column=0, columnspan=3, sticky="ew", padx=12, pady=(4, 8))
+        barra.grid(row=11, column=0, columnspan=3, sticky="ew", padx=12, pady=(4, 8))
         self.btn_imprimir = ttk.Button(barra, text="Imprimir", command=self.imprimir, state="disabled")
         self.btn_imprimir.pack(side="left")
         self.btn_abrir = ttk.Button(barra, text="Abrir planilha", command=self.abrir_planilha, state="disabled")
@@ -257,12 +270,12 @@ class App(tk.Tk):
         ("Volumes", "Volumes", 80, "center"),
         ("Total do sistema", "Sistema", 80, "center"),
         ("Conferência", "Conferência", 110, "center"),
+        ("Comentário", "Comentário", 260, "w"),
     ]
 
     def _monta_historico(self, aba):
         topo = ttk.Frame(aba)
         topo.pack(fill="x", padx=12, pady=(10, 4))
-        self.var_pasta_hist = tk.StringVar(value=self.cfg.get("pasta_historico", ""))
         ttk.Label(topo, text="Pasta das folhas:", font=("Segoe UI", 10, "bold")).pack(side="left")
         ttk.Entry(topo, textvariable=self.var_pasta_hist, state="readonly").pack(
             side="left", fill="x", expand=True, padx=8
@@ -278,14 +291,29 @@ class App(tk.Tk):
         self.tabela = ttk.Treeview(meio, columns=nomes, show="headings", selectmode="browse")
         for nome, titulo, largura, alinha in self.COLUNAS_HIST:
             self.tabela.heading(nome, text=titulo)
-            self.tabela.column(nome, width=largura, anchor=alinha, stretch=(nome == "Mapa"))
+            self.tabela.column(nome, width=largura, anchor=alinha, stretch=(nome in ("Mapa", "Comentário")))
         self.tabela.tag_configure("nao_bateu", foreground="#b00020")
         self.tabela.tag_configure("sem_arquivo", foreground="#888888")
         rolagem = ttk.Scrollbar(meio, orient="vertical", command=self.tabela.yview)
         self.tabela.configure(yscrollcommand=rolagem.set)
         self.tabela.pack(side="left", fill="both", expand=True)
         rolagem.pack(side="right", fill="y")
-        self.tabela.bind("<Double-1>", lambda e: self.abrir_folha_hist())
+        self.tabela.bind("<Double-1>", self._duplo_clique_hist)
+        self.tabela.bind("<<TreeviewSelect>>", lambda e: self._mostra_comentario())
+
+        # Comentário da folha selecionada (fica salvo no Histórico de cargas.xlsx).
+        caixa = ttk.LabelFrame(aba, text=" Comentário da folha selecionada ")
+        caixa.pack(fill="x", padx=12, pady=(4, 0))
+        self.lbl_com = ttk.Label(caixa, text="Selecione uma folha na lista.", foreground="#666666")
+        self.lbl_com.pack(fill="x", padx=8, pady=(4, 0))
+        linha_com = ttk.Frame(caixa)
+        linha_com.pack(fill="x", padx=8, pady=6)
+        self.txt_com = tk.Text(linha_com, height=3, wrap="word", font=("Segoe UI", 10), state="disabled")
+        self.txt_com.pack(side="left", fill="x", expand=True)
+        self.btn_com = ttk.Button(linha_com, text="Salvar\ncomentário", command=self.salva_comentario, state="disabled")
+        self.btn_com.pack(side="left", padx=(8, 0), fill="y")
+        self.txt_com.bind("<Control-Return>", lambda e: (self.salva_comentario(), "break")[1])
+        self.folha_com = None  # folha cujo comentário está na caixa
 
         barra = ttk.Frame(aba)
         barra.pack(fill="x", padx=12, pady=(4, 8))
@@ -294,9 +322,12 @@ class App(tk.Tk):
             side="left", padx=8
         )
         ttk.Button(barra, text="Atualizar", command=self.carrega_historico).pack(side="right")
+        ttk.Button(barra, text="Abrir pasta das folhas", command=self.abrir_pasta_hist).pack(side="right", padx=8)
         self.folhas_hist = {}
 
     def _mudou_aba(self, _evento=None):
+        if self.abas.select() != str(self.aba_hist):
+            self._pergunta_salvar_comentario()
         if self.abas.select() == str(self.aba_hist):
             self.carrega_historico()
         elif self.abas.select() == str(self.aba_vas):
@@ -305,7 +336,10 @@ class App(tk.Tk):
             self.carrega_produtos()
 
     def escolhe_pasta_hist(self):
-        p = filedialog.askdirectory(title="Escolha a pasta onde ficam as folhas de carga")
+        p = filedialog.askdirectory(
+            title="Escolha a pasta onde as folhas de carga ficam guardadas",
+            initialdir=self.var_pasta_hist.get() if os.path.isdir(self.var_pasta_hist.get()) else None,
+        )
         if p:
             self._usa_pasta_hist(p)
             self.carrega_historico()
@@ -313,13 +347,16 @@ class App(tk.Tk):
     def _usa_pasta_hist(self, pasta):
         pasta = os.path.normpath(pasta)
         self.var_pasta_hist.set(pasta)
-        if self.cfg.get("pasta_historico") != pasta:
-            self.cfg["pasta_historico"] = pasta
+        if self.cfg.get("pasta_folhas") != pasta:
+            self.cfg["pasta_folhas"] = pasta
             salva_config(self.cfg)
 
-    def carrega_historico(self):
+    def carrega_historico(self, linha_selecionar=None):
+        self._pergunta_salvar_comentario()
         self.tabela.delete(*self.tabela.get_children())
         self.folhas_hist = {}
+        self.folha_com = None
+        self._mostra_comentario()
         pasta = self.var_pasta_hist.get()
         if not pasta:
             self.lbl_hist.config(
@@ -335,7 +372,7 @@ class App(tk.Tk):
             self.lbl_hist.config(text="Ainda não há folhas no histórico desta pasta.", fg="#444444")
             return
         for f in folhas:
-            valores = [texto_hist(f.get(c[0])) for c in self.COLUNAS_HIST]
+            valores = [" / ".join(texto_hist(f.get(c[0])).split("\n")) for c in self.COLUNAS_HIST]
             tags = []
             if f.get("Conferência") == "NÃO BATEU":
                 tags.append("nao_bateu")
@@ -343,15 +380,90 @@ class App(tk.Tk):
                 tags.append("sem_arquivo")
             item = self.tabela.insert("", "end", values=valores, tags=tags)
             self.folhas_hist[item] = f
-        # Ordem cronológica: a folha mais nova fica no fim; já deixa ela à vista e selecionada.
+        # Ordem cronológica: a folha mais nova fica no fim; já deixa ela à vista e selecionada
+        # (ou a folha cujo comentário acabou de ser salvo).
         ultimo = self.tabela.get_children()[-1]
+        for item, f in self.folhas_hist.items():
+            if f.get("linha") == linha_selecionar:
+                ultimo = item
         self.tabela.see(ultimo)
         self.tabela.selection_set(ultimo)
         nao_bateu = sum(1 for f in folhas if f.get("Conferência") == "NÃO BATEU")
-        texto = f"{len(folhas)} folha(s) no histórico. Dois cliques numa linha abrem a folha."
+        texto = (
+            f"{len(folhas)} folha(s) no histórico. Dois cliques numa linha abrem a folha "
+            "(na coluna Comentário, vão para o comentário)."
+        )
         if nao_bateu:
             texto += f"  {nao_bateu} não bateu com o sistema (em vermelho)."
         self.lbl_hist.config(text=texto, fg="#b00020" if nao_bateu else "#1b7a2b")
+
+    def abrir_pasta_hist(self):
+        pasta = self.var_pasta_hist.get()
+        if pasta:
+            os.makedirs(pasta, exist_ok=True)
+            abre_no_sistema(pasta)
+
+    def _duplo_clique_hist(self, evento):
+        if self.tabela.identify_column(evento.x) == f"#{len(self.COLUNAS_HIST)}":
+            self.txt_com.focus_set()
+        else:
+            self.abrir_folha_hist()
+
+    def _texto_caixa_com(self):
+        return self.txt_com.get("1.0", "end").strip()
+
+    def _comentario_mudou(self):
+        if not self.folha_com:
+            return False
+        return self._texto_caixa_com() != texto_hist(self.folha_com.get("Comentário")).strip()
+
+    def _pergunta_salvar_comentario(self):
+        if self._comentario_mudou() and messagebox.askyesno(
+            "Comentário", f"Salvar o comentário da folha '{self.folha_com.get('Mapa')}'?"
+        ):
+            self.salva_comentario(recarregar=False)
+
+    def _mostra_comentario(self):
+        sel = self.tabela.selection()
+        f = self.folhas_hist.get(sel[0]) if sel else None
+        if f is self.folha_com and f is not None:
+            return
+        self._pergunta_salvar_comentario()
+        self.folha_com = f
+        self.txt_com.config(state="normal")
+        self.txt_com.delete("1.0", "end")
+        if f:
+            self.txt_com.insert("1.0", texto_hist(f.get("Comentário")))
+            self.lbl_com.config(
+                text=f"{texto_hist(f.get('Mapa'))} - gerada em {texto_hist(f.get('Gerado em'))}. "
+                "Escreva e clique em Salvar (ou Ctrl+Enter)."
+            )
+            self.btn_com.config(state="normal")
+        else:
+            self.txt_com.config(state="disabled")
+            self.lbl_com.config(text="Selecione uma folha na lista.")
+            self.btn_com.config(state="disabled")
+
+    def salva_comentario(self, recarregar=True):
+        f = self.folha_com
+        if not f:
+            return
+        texto = self._texto_caixa_com()
+        try:
+            core.salva_comentario(self.var_pasta_hist.get(), f["linha"], texto_hist(f.get("Arquivo")), texto)
+        except PermissionError:
+            messagebox.showerror(
+                "Comentário",
+                "Não consegui salvar: o Histórico de cargas.xlsx está aberto no Excel. Feche e tente de novo.",
+            )
+            return
+        except Exception as e:
+            messagebox.showerror("Comentário", f"Não consegui salvar o comentário:\n\n{e}")
+            return
+        f["Comentário"] = texto or None
+        if recarregar:
+            self.folha_com = None  # já salvou: não perguntar de novo
+            self.carrega_historico(linha_selecionar=f["linha"])
 
     def abrir_folha_hist(self):
         sel = self.tabela.selection()
@@ -1111,7 +1223,15 @@ class App(tk.Tk):
         self.mostra("Gerando...", "#444444")
         self.update_idletasks()
         try:
-            r = core.processar(pdf, cadastro=cad, ordem=ordem)
+            pasta = self.var_pasta_hist.get().strip() or core.pasta_folhas_padrao()
+            try:
+                os.makedirs(pasta, exist_ok=True)
+            except OSError as e:
+                raise RuntimeError(
+                    f"Não consegui criar a pasta das folhas:\n{pasta}\n({e})\n\nClique em 'Trocar pasta...'."
+                )
+            self._usa_pasta_hist(pasta)
+            r = core.processar(pdf, cadastro=cad, ordem=ordem, saida_dir=pasta)
         except RuntimeError as e:
             self.resultado = None
             self.mostra("Não foi possível gerar", "#b00020", str(e))
