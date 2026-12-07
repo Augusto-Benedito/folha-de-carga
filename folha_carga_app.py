@@ -4,6 +4,7 @@ PDF "Relatório de produtos - Pré-Venda" do sistema.
 
 Uso normal: abrir o programa, escolher o PDF do dia e clicar em "Gerar folha".
 A aba "Histórico" mostra as folhas já geradas (do "Histórico de cargas.xlsx").
+A aba "Vasilhames" mostra e edita a lista do vasilhames.csv.
 Atalho: arrastar o PDF em cima do ícone do programa (.exe) já abre e gera.
 
 Este arquivo precisa estar na mesma pasta do gerar_folha_carga.py
@@ -112,7 +113,7 @@ def texto_detalhes(r):
         L.append("")
         L.append("ATENÇÃO - parecem retornáveis mas NÃO estão no vasilhames.csv (o casco não entrou na conta):")
         L += [f"  - {n}" for n in r["ret_sem_vasilhame"]]
-        L.append("  Acrescente no vasilhames.csv (ao lado do programa). Se não voltar casco, deixe o vasilhame vazio.")
+        L.append("  Cadastre na aba Vasilhames (botão Adicionar). Se não voltar casco, deixe o vasilhame vazio.")
     if r.get("aviso_historico"):
         L.append("")
         L.append("ATENÇÃO: " + r["aviso_historico"])
@@ -175,9 +176,12 @@ class App(tk.Tk):
         self.abas.add(quadro, text="  Gerar folha  ")
         self.aba_hist = ttk.Frame(self.abas)
         self.abas.add(self.aba_hist, text="  Histórico  ")
+        self.aba_vas = ttk.Frame(self.abas)
+        self.abas.add(self.aba_vas, text="  Vasilhames  ")
         self._monta_gerar(quadro)
         self._monta_historico(self.aba_hist)
-        # Ao abrir a aba Histórico, a lista é lida de novo do arquivo.
+        self._monta_vasilhames(self.aba_vas)
+        # Ao abrir a aba Histórico ou Vasilhames, a lista é lida de novo do arquivo.
         self.abas.bind("<<NotebookTabChanged>>", self._mudou_aba)
 
     def _monta_gerar(self, quadro):
@@ -284,6 +288,8 @@ class App(tk.Tk):
     def _mudou_aba(self, _evento=None):
         if self.abas.select() == str(self.aba_hist):
             self.carrega_historico()
+        elif self.abas.select() == str(self.aba_vas):
+            self.carrega_vasilhames()
 
     def escolhe_pasta_hist(self):
         p = filedialog.askdirectory(title="Escolha a pasta onde ficam as folhas de carga")
@@ -354,6 +360,359 @@ class App(tk.Tk):
             messagebox.showinfo("Histórico", "Ainda não há histórico nesta pasta.")
             return
         abre_no_sistema(caminho)
+
+    # ----------------------------------------------------------------------
+    # Aba Vasilhames: a lista do vasilhames.csv (que produto volta em que vasilhame).
+    # Cada mudança é gravada na hora no vasilhames.csv ao lado do programa e já vale
+    # para a próxima folha gerada.
+    TODOS = "Todos os vasilhames"
+    SEM_VAS = "(sem vasilhame)"
+
+    def _monta_vasilhames(self, aba):
+        topo = ttk.Frame(aba)
+        topo.pack(fill="x", padx=12, pady=(10, 4))
+        ttk.Label(topo, text="Procurar:", font=("Segoe UI", 10, "bold")).pack(side="left")
+        self.var_busca_vas = tk.StringVar()
+        busca = ttk.Entry(topo, textvariable=self.var_busca_vas, width=30)
+        busca.pack(side="left", padx=(6, 12))
+        self.var_busca_vas.trace_add("write", lambda *_: self.mostra_vasilhames())
+        ttk.Label(topo, text="Vasilhame:", font=("Segoe UI", 10, "bold")).pack(side="left")
+        self.var_filtro_vas = tk.StringVar(value=self.TODOS)
+        self.cmb_filtro_vas = ttk.Combobox(topo, textvariable=self.var_filtro_vas, state="readonly", width=28)
+        self.cmb_filtro_vas.pack(side="left", padx=6)
+        self.cmb_filtro_vas.bind("<<ComboboxSelected>>", lambda e: self.mostra_vasilhames())
+        ttk.Button(topo, text="Limpar filtro", command=self._limpa_filtro_vas).pack(side="left", padx=6)
+
+        self.lbl_vas = tk.Label(aba, text="", font=("Segoe UI", 10), anchor="w", justify="left")
+        self.lbl_vas.pack(fill="x", padx=12, pady=(4, 2))
+        self.lbl_vas.bind("<Configure>", lambda e: self.lbl_vas.config(wraplength=max(200, e.width - 10)))
+
+        meio = ttk.Frame(aba)
+        meio.pack(fill="both", expand=True, padx=12, pady=4)
+        self.tabela_vas = ttk.Treeview(
+            meio, columns=("produto", "vasilhame", "casco"), show="headings", selectmode="extended"
+        )
+        for col, titulo, largura, alinha, estica in (
+            ("produto", "Produto (nome como no cadastro, sem a embalagem)", 380, "w", True),
+            ("vasilhame", "Vasilhame", 200, "w", False),
+            ("casco", "Garrafas por casco", 130, "center", False),
+        ):
+            self.tabela_vas.heading(col, text=titulo)
+            self.tabela_vas.column(col, width=largura, anchor=alinha, stretch=estica)
+        self.tabela_vas.tag_configure("sem_vas", foreground="#888888")
+        rolagem = ttk.Scrollbar(meio, orient="vertical", command=self.tabela_vas.yview)
+        self.tabela_vas.configure(yscrollcommand=rolagem.set)
+        self.tabela_vas.pack(side="left", fill="both", expand=True)
+        rolagem.pack(side="right", fill="y")
+        self.tabela_vas.bind("<Double-1>", lambda e: self.edita_vasilhame())
+        self.tabela_vas.bind("<Delete>", lambda e: self.exclui_vasilhame())
+
+        barra = ttk.Frame(aba)
+        barra.pack(fill="x", padx=12, pady=(4, 8))
+        ttk.Button(barra, text="Adicionar...", command=self.adiciona_vasilhame).pack(side="left")
+        ttk.Button(barra, text="Editar...", command=self.edita_vasilhame).pack(side="left", padx=8)
+        ttk.Button(barra, text="Excluir", command=self.exclui_vasilhame).pack(side="left")
+        ttk.Button(barra, text="Atualizar", command=self.carrega_vasilhames).pack(side="right")
+        ttk.Button(barra, text="Abrir pasta do arquivo", command=self._abre_pasta_vas).pack(
+            side="right", padx=8
+        )
+        self.linhas_vas = []
+        self.item_vas = {}
+        self.produtos_cadastro = None
+
+    def _limpa_filtro_vas(self):
+        self.var_busca_vas.set("")
+        self.var_filtro_vas.set(self.TODOS)
+        self.mostra_vasilhames()
+
+    def _abre_pasta_vas(self):
+        abre_no_sistema(os.path.dirname(core.caminho_vasilhames_editavel()))
+
+    def carrega_vasilhames(self):
+        caminho = core.acha_vasilhames_csv()
+        self.linhas_vas = []
+        if caminho:
+            try:
+                self.linhas_vas = core.le_linhas_vasilhames(caminho)
+            except Exception as e:
+                self.lbl_vas.config(text=f"Não consegui ler o {caminho}: {e}", fg="#b00020")
+                self.tabela_vas.delete(*self.tabela_vas.get_children())
+                return
+        self.mostra_vasilhames()
+
+    def _nomes_vasilhames(self):
+        nomes = []
+        for r in self.linhas_vas:
+            if r["vasilhame"] and r["vasilhame"] not in nomes:
+                nomes.append(r["vasilhame"])
+        return nomes
+
+    def _casco_de(self, nome):
+        return next((r["garrafas_por_casco"] for r in self.linhas_vas if r["vasilhame"] == nome), "")
+
+    def mostra_vasilhames(self):
+        nomes = self._nomes_vasilhames()
+        self.cmb_filtro_vas.config(values=[self.TODOS] + nomes + [self.SEM_VAS])
+        filtro = self.var_filtro_vas.get()
+        if filtro not in (self.TODOS, self.SEM_VAS) and filtro not in nomes:
+            filtro = self.TODOS
+            self.var_filtro_vas.set(filtro)
+        busca = core._sem_acento(self.var_busca_vas.get().upper()).split()
+        sel_antes = {id(self.item_vas[i]) for i in self.tabela_vas.selection() if i in self.item_vas}
+
+        self.tabela_vas.delete(*self.tabela_vas.get_children())
+        self.item_vas = {}
+        mostrados = 0
+        for r in self.linhas_vas:
+            if filtro == self.SEM_VAS and r["vasilhame"]:
+                continue
+            if filtro not in (self.TODOS, self.SEM_VAS) and r["vasilhame"] != filtro:
+                continue
+            texto = core._sem_acento(f"{r['produto']} {r['vasilhame']}".upper())
+            if any(p not in texto for p in busca):
+                continue
+            vas = r["vasilhame"] or self.SEM_VAS
+            casco = r["garrafas_por_casco"] if r["vasilhame"] else "-"
+            item = self.tabela_vas.insert(
+                "", "end", values=(r["produto"], vas, casco), tags=() if r["vasilhame"] else ("sem_vas",)
+            )
+            self.item_vas[item] = r
+            if id(r) in sel_antes:
+                self.tabela_vas.selection_add(item)
+            mostrados += 1
+
+        resumo = ", ".join(f"{n} ({self._casco_de(n)})" for n in nomes)
+        texto = (
+            f"{len(self.linhas_vas)} produto(s) em {len(nomes)} vasilhame(s). Mostrando {mostrados}. "
+            f"Dois cliques num produto para editar.\nVasilhames (garrafas por casco), na ordem da folha: "
+            f"{resumo or 'nenhum'}"
+        )
+        self.lbl_vas.config(text=texto, fg="#444444")
+
+    def _selecionados_vas(self):
+        return [self.item_vas[i] for i in self.tabela_vas.selection() if i in self.item_vas]
+
+    def _grava_vasilhames(self, linhas):
+        """Grava e recarrega. Devolve True se gravou."""
+        caminho = core.caminho_vasilhames_editavel()
+        try:
+            core.salva_vasilhames(caminho, linhas)
+        except PermissionError:
+            messagebox.showerror(
+                "Vasilhames",
+                f"Não consegui gravar:\n{caminho}\n\nSe ele estiver aberto no Excel, feche e tente de "
+                "novo. Se o programa estiver numa pasta protegida, copie o FolhaDeCarga.exe para outra "
+                "pasta (ex.: Documentos).",
+            )
+            return False
+        except (RuntimeError, OSError) as e:
+            messagebox.showerror("Vasilhames", f"Não gravei nada:\n\n{e}")
+            return False
+        self.linhas_vas = core.le_linhas_vasilhames(caminho)
+        self.mostra_vasilhames()
+        return True
+
+    def _produtos_do_cadastro(self):
+        """Nomes dos produtos do cadastro (sem a embalagem), para sugerir na hora de adicionar."""
+        cad = self.var_cad.get().strip()
+        if self.produtos_cadastro is not None and self.produtos_cadastro[0] == cad:
+            return self.produtos_cadastro[1]
+        nomes = []
+        if cad and os.path.exists(cad):
+            try:
+                por_ref, _ = core.le_cadastro(cad)
+                vistos = set()
+                for base, _tipo, _arr in por_ref.values():
+                    k = core._chave_vasilhame(base)
+                    if k not in vistos:
+                        vistos.add(k)
+                        nomes.append(" ".join(base.split()))
+                nomes.sort()
+            except Exception:
+                nomes = []
+        self.produtos_cadastro = (cad, nomes)
+        return nomes
+
+    def adiciona_vasilhame(self):
+        self.carrega_vasilhames()
+        filtro = self.var_filtro_vas.get()
+        vas = filtro if filtro not in (self.TODOS, self.SEM_VAS) else ""
+        nova = self._janela_vasilhame(
+            "Adicionar produto", {"produto": "", "vasilhame": vas, "garrafas_por_casco": self._casco_de(vas)}
+        )
+        if nova:
+            linhas = self._aplica_casco(self.linhas_vas, nova)
+            if linhas is not None and self._grava_vasilhames(core.insere_linha_vasilhame(linhas, nova)):
+                self._seleciona_produto_vas(nova["produto"])
+
+    def edita_vasilhame(self):
+        sel = self._selecionados_vas()
+        if len(sel) != 1:
+            messagebox.showinfo("Vasilhames", "Selecione um produto da lista para editar.")
+            return
+        antiga = sel[0]
+        nova = self._janela_vasilhame("Editar produto", dict(antiga), antiga)
+        if not nova:
+            return
+        linhas = [dict(r) for r in self.linhas_vas]
+        i = next(i for i, r in enumerate(self.linhas_vas) if r is antiga)
+        if nova["vasilhame"] == antiga["vasilhame"]:
+            linhas[i] = nova
+        else:
+            # Mudou de vasilhame: sai do grupo antigo e entra no fim do grupo novo.
+            del linhas[i]
+            linhas = core.insere_linha_vasilhame(linhas, nova)
+        linhas = self._aplica_casco(linhas, nova)
+        if linhas is not None and self._grava_vasilhames(linhas):
+            self._seleciona_produto_vas(nova["produto"])
+
+    def _aplica_casco(self, linhas, nova):
+        """Se a linha muda as garrafas por casco de um vasilhame que já existe, confirma e
+        muda em todas as linhas dele (todas precisam ter o mesmo número)."""
+        nome, casco = nova["vasilhame"], nova["garrafas_por_casco"]
+        outras = [r for r in linhas if r is not nova and r["vasilhame"] == nome and r["produto"] != nova["produto"]]
+        if not nome or not outras or all(r["garrafas_por_casco"] == casco for r in outras):
+            return linhas
+        atual = outras[0]["garrafas_por_casco"]
+        if not messagebox.askyesno(
+            "Vasilhames",
+            f"O vasilhame '{nome}' hoje é de {atual} garrafas por casco ({len(outras)} outro(s) "
+            f"produto(s)).\n\nMudar para {casco} garrafas em todos os produtos dele?",
+        ):
+            return None
+        return [dict(r, garrafas_por_casco=casco) if r["vasilhame"] == nome else r for r in linhas]
+
+    def exclui_vasilhame(self):
+        sel = self._selecionados_vas()
+        if not sel:
+            messagebox.showinfo("Vasilhames", "Selecione o(s) produto(s) que quer excluir.")
+            return
+        nomes = "\n".join(f"  • {r['produto']} ({r['vasilhame'] or 'sem vasilhame'})" for r in sel[:15])
+        if len(sel) > 15:
+            nomes += f"\n  ... e mais {len(sel) - 15}"
+        if not messagebox.askyesno(
+            "Excluir",
+            f"Excluir {len(sel)} produto(s) da lista de vasilhames?\n\n{nomes}\n\n"
+            "O vasilhame deles deixa de ser contado na folha.",
+            icon="warning",
+        ):
+            return
+        ids = {id(r) for r in sel}
+        self._grava_vasilhames([r for r in self.linhas_vas if id(r) not in ids])
+
+    def _seleciona_produto_vas(self, produto):
+        k = core._chave_vasilhame(produto)
+        for item, r in self.item_vas.items():
+            if core._chave_vasilhame(r["produto"]) == k:
+                self.tabela_vas.selection_set(item)
+                self.tabela_vas.see(item)
+                return
+
+    def _janela_vasilhame(self, titulo, linha, antiga=None):
+        """Janela para adicionar/editar um produto. Devolve a linha nova, ou None se cancelou."""
+        jan = tk.Toplevel(self)
+        jan.title(titulo)
+        jan.transient(self)
+        jan.resizable(False, False)
+        jan.geometry(f"+{self.winfo_rootx() + 80}+{self.winfo_rooty() + 80}")
+        jan.columnconfigure(1, weight=1)
+        pad = {"padx": 10, "pady": 5}
+        resultado = {}
+
+        produtos = self._produtos_do_cadastro()
+        ttk.Label(jan, text="Produto:", font=("Segoe UI", 10, "bold")).grid(row=0, column=0, sticky="w", **pad)
+        var_prod = tk.StringVar(value=linha["produto"])
+        cmb_prod = ttk.Combobox(jan, textvariable=var_prod, values=produtos, width=48)
+        cmb_prod.grid(row=0, column=1, sticky="ew", **pad)
+        dica = (
+            "Escreva parte do nome e abra a lista para escolher do cadastro."
+            if produtos
+            else "Escreva o nome como no cadastro, sem a embalagem. Ex.: COCA COLA 2L RET"
+        )
+        ttk.Label(jan, text=dica, foreground="#666666").grid(row=1, column=1, sticky="w", padx=10)
+
+        def filtra_produtos(_e=None):
+            partes = core._sem_acento(var_prod.get().upper()).split()
+            cmb_prod.config(
+                values=[p for p in produtos if all(x in core._sem_acento(p.upper()) for x in partes)]
+            )
+
+        cmb_prod.bind("<KeyRelease>", filtra_produtos)
+
+        ttk.Label(jan, text="Vasilhame:", font=("Segoe UI", 10, "bold")).grid(row=2, column=0, sticky="w", **pad)
+        var_vas = tk.StringVar(value=linha["vasilhame"])
+        cmb_vas = ttk.Combobox(jan, textvariable=var_vas, values=self._nomes_vasilhames(), width=48)
+        cmb_vas.grid(row=2, column=1, sticky="ew", **pad)
+        ttk.Label(
+            jan,
+            text="Escolha um da lista ou escreva um nome novo. Vazio = o produto não tem vasilhame.",
+            foreground="#666666",
+        ).grid(row=3, column=1, sticky="w", padx=10)
+
+        ttk.Label(jan, text="Garrafas por casco:", font=("Segoe UI", 10, "bold")).grid(
+            row=4, column=0, sticky="w", **pad
+        )
+        var_casco = tk.StringVar(value=linha["garrafas_por_casco"])
+        ent_casco = ttk.Entry(jan, textvariable=var_casco, width=8)
+        ent_casco.grid(row=4, column=1, sticky="w", **pad)
+
+        def escolheu_vas(_e=None):
+            casco = self._casco_de(var_vas.get().strip())
+            if casco:
+                var_casco.set(casco)
+
+        cmb_vas.bind("<<ComboboxSelected>>", escolheu_vas)
+
+        def ok():
+            produto = " ".join(var_prod.get().split()).upper()
+            vas = " ".join(var_vas.get().split())
+            casco = var_casco.get().strip()
+            if not produto:
+                messagebox.showwarning(titulo, "Escreva o nome do produto.", parent=jan)
+                return
+            k = core._chave_vasilhame(produto)
+            repetido = next(
+                (r for r in self.linhas_vas if r is not antiga and core._chave_vasilhame(r["produto"]) == k), None
+            )
+            if repetido:
+                messagebox.showwarning(
+                    titulo,
+                    f"O produto '{repetido['produto']}' já está na lista "
+                    f"({repetido['vasilhame'] or 'sem vasilhame'}). Edite a linha dele.",
+                    parent=jan,
+                )
+                return
+            if vas:
+                if not casco.isdigit() or int(casco) <= 0:
+                    messagebox.showwarning(
+                        titulo, "Garrafas por casco precisa ser um número inteiro maior que zero.", parent=jan
+                    )
+                    return
+                casco = str(int(casco))
+            else:
+                casco = ""
+            if produtos and k not in {core._chave_vasilhame(p) for p in produtos}:
+                if not messagebox.askyesno(
+                    titulo,
+                    f"Não achei '{produto}' no cadastro de produtos. Ele só é contado se o nome "
+                    "for igual ao do cadastro (sem a embalagem).\n\nSalvar assim mesmo?",
+                    parent=jan,
+                ):
+                    return
+            resultado["linha"] = {"produto": produto, "vasilhame": vas, "garrafas_por_casco": casco}
+            jan.destroy()
+
+        botoes = ttk.Frame(jan)
+        botoes.grid(row=5, column=0, columnspan=2, sticky="e", padx=10, pady=(10, 10))
+        ttk.Button(botoes, text="Salvar", command=ok).pack(side="left")
+        ttk.Button(botoes, text="Cancelar", command=jan.destroy).pack(side="left", padx=(8, 0))
+        jan.bind("<Return>", lambda e: ok())
+        jan.bind("<Escape>", lambda e: jan.destroy())
+
+        cmb_prod.focus_set()
+        jan.grab_set()
+        self.wait_window(jan)
+        return resultado.get("linha")
 
     # ----------------------------------------------------------------------
     def escolhe_pdf(self):

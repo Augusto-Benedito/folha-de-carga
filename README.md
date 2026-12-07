@@ -54,7 +54,16 @@ Coloque um `mapa_ordem.csv` editado **na mesma pasta do .exe**. O programa usa o
 
 ### Vasilhames (`vasilhames.csv`)
 
-A lista de vasilhames fica no `vasilhames.csv`, que abre no Excel. Cada linha é um produto:
+O jeito mais fácil de mexer na lista é pela aba **Vasilhames** do programa:
+
+- **Procurar** filtra por parte do nome (acento não importa), e a caixa **Vasilhame** mostra só um vasilhame (ou os produtos "sem vasilhame").
+- **Adicionar...** cadastra um produto. Se o cadastro de produtos estiver escolhido, dá para escrever parte do nome e escolher da lista. O produto novo entra junto dos outros do mesmo vasilhame, então a ordem da folha não muda. Vasilhame novo vai para o fim.
+- **Editar...** (ou dois cliques) muda o produto, o vasilhame ou as garrafas por casco. Se mudar as garrafas por casco, o programa pergunta e muda em todos os produtos daquele vasilhame.
+- **Excluir** (ou a tecla Delete) tira o(s) produto(s) selecionado(s), depois de confirmar.
+
+Cada mudança é gravada na hora no `vasilhames.csv` **ao lado do programa** e já vale para a próxima folha. Se o programa estiver numa pasta protegida do Windows, ele avisa que não conseguiu gravar; aí é só copiar o `FolhaDeCarga.exe` para outra pasta (Documentos, por exemplo). Atenção: quando sair um .exe novo com vasilhames novos, o arquivo que está ao lado do programa continua valendo no lugar do que vem embutido.
+
+Por dentro, a lista é o `vasilhames.csv`, que também abre no Excel. Cada linha é um produto:
 
 ```
 produto,vasilhame,garrafas_por_casco
@@ -70,7 +79,7 @@ CERV HEINEKEN 600ML,Heineken 600ML,24
 
 Para mudar sem gerar outro .exe, coloque o `vasilhames.csv` editado **na mesma pasta do .exe**: ele tem prioridade sobre o que vai embutido. Pode salvar no Excel como "CSV (separado por vírgulas)" — o programa aceita vírgula ou ponto e vírgula. Se o arquivo tiver um erro (um número faltando, por exemplo), a tela diz a linha.
 
-**Retornável esquecido:** se a carga tiver um produto com **RET**, **KS** ou **LITRINHO** no nome que não está no `vasilhames.csv`, a tela avisa ("parecem retornáveis mas NÃO estão no vasilhames.csv"). Aí é só acrescentar uma linha para ele. Se for um produto RET que não tem casco para voltar, acrescente a linha com o **vasilhame vazio** (`FANTA GUARANA 2L RET,,`) e o aviso para.
+**Retornável esquecido:** se a carga tiver um produto com **RET**, **KS** ou **LITRINHO** no nome que não está no `vasilhames.csv`, a tela avisa ("parecem retornáveis mas NÃO estão no vasilhames.csv"). Aí é só adicionar ele na aba **Vasilhames**. Se for um produto RET que não tem casco para voltar, adicione com o **vasilhame vazio** (no arquivo: `FANTA GUARANA 2L RET,,`) e o aviso para.
 
 ### Apelidos (nomes curtos)
 
