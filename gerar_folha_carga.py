@@ -22,13 +22,16 @@ A coluna "base" é o nome do cadastro SEM a embalagem (FD 12X1, CX 24X1, UN...).
 """
 
 import argparse
+import contextlib
 import csv
 import datetime
 import glob
 import math
 import os
 import re
+import socket
 import sys
+import time
 import unicodedata
 
 import pdfplumber
@@ -145,7 +148,7 @@ NOME_AJUSTES = "cadastro_ajustes.csv"
 
 
 def caminho_ajustes_cadastro():
-    return os.path.join(pasta_do_app(), NOME_AJUSTES)
+    return os.path.join(pasta_dados(), NOME_AJUSTES)
 
 
 def le_ajustes_cadastro(caminho=None):
@@ -180,6 +183,22 @@ def salva_ajustes_cadastro(ajustes, caminho=None):
     except OSError:
         os.remove(temp)
         raise
+
+
+def altera_ajustes_cadastro(mudancas, caminho=None):
+    """Aplica só as mudanças pedidas ({referência: nome, '' = excluir, None = desfazer})
+    em cima do arquivo como ele está agora (assim não apaga o que outra pessoa mudou
+    ao mesmo tempo) e devolve os ajustes completos."""
+    caminho = caminho or caminho_ajustes_cadastro()
+    with trava(caminho):
+        ajustes = le_ajustes_cadastro(caminho)
+        for ref, nome in mudancas.items():
+            if nome is None:
+                ajustes.pop(ref, None)
+            else:
+                ajustes[ref] = nome
+        salva_ajustes_cadastro(ajustes, caminho)
+    return ajustes
 
 
 def situacao_produto(ref, nomes_sistema, ajustes):
@@ -531,7 +550,7 @@ def le_vasilhames(caminho):
     return regras_de_linhas(le_linhas_vasilhames(caminho), os.path.basename(caminho))
 
 
-def salva_vasilhames(caminho, linhas):
+def salva_vasilhames(caminho, linhas, marca_lida=False):
     """Confere e grava o vasilhames.csv (separado por vírgula). Não grava nada se houver
     erro (RuntimeError) ou produto repetido. PermissionError se o arquivo estiver aberto."""
     linhas = [
@@ -550,16 +569,23 @@ def salva_vasilhames(caminho, linhas):
         if not r["vasilhame"]:
             r["garrafas_por_casco"] = ""
     regras_de_linhas(linhas, os.path.basename(caminho))
-    temp = caminho + ".tmp"
-    with open(temp, "w", encoding="utf-8", newline="") as f:
-        escritor = csv.DictWriter(f, fieldnames=COLUNAS_VASILHAMES, lineterminator="\n")
-        escritor.writeheader()
-        escritor.writerows(linhas)
-    try:
-        os.replace(temp, caminho)
-    except OSError:
-        os.remove(temp)
-        raise
+    with trava(caminho):
+        # marca_lida = data do arquivo quando a lista foi lida (False = não conferir).
+        if marca_lida is not False and marca_arquivo(caminho) != marca_lida:
+            raise ArquivoMudou(
+                "Outra pessoa mudou a lista de vasilhames enquanto ela estava aberta aqui. "
+                "A lista foi atualizada: confira e faça a sua mudança de novo."
+            )
+        temp = caminho + ".tmp"
+        with open(temp, "w", encoding="utf-8", newline="") as f:
+            escritor = csv.DictWriter(f, fieldnames=COLUNAS_VASILHAMES, lineterminator="\n")
+            escritor.writeheader()
+            escritor.writerows(linhas)
+        try:
+            os.replace(temp, caminho)
+        except OSError:
+            os.remove(temp)
+            raise
 
 
 def insere_linha_vasilhame(linhas, nova):
@@ -578,7 +604,7 @@ def insere_linha_vasilhame(linhas, nova):
 def caminho_vasilhames_editavel():
     """Onde a tela de vasilhames salva: ao lado do programa (vale no lugar do que vai
     dentro do .exe)."""
-    return os.path.join(pasta_do_app(), "vasilhames.csv")
+    return os.path.join(pasta_dados(), "vasilhames.csv")
 
 
 def _separador_csv(f):
@@ -590,7 +616,7 @@ def _separador_csv(f):
 
 def acha_vasilhames_csv():
     """vasilhames.csv: primeiro ao lado do programa (editável), depois o que vai dentro do .exe."""
-    cands = [os.path.join(pasta_do_app(), "vasilhames.csv")]
+    cands = [os.path.join(pasta_dados(), "vasilhames.csv")]
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         cands.append(os.path.join(sys._MEIPASS, "vasilhames.csv"))
     cands.append(os.path.join(os.getcwd(), "vasilhames.csv"))
@@ -951,6 +977,11 @@ def registra_historico(pasta, saida, mapa, data, n_linhas, soma, total_pdf, ok, 
     primeira vez) e devolve o caminho dele. Se o histórico estiver aberto no Excel,
     levanta PermissionError; o arquivo existente nunca é apagado nem recriado."""
     caminho = os.path.join(pasta, NOME_HISTORICO)
+    with trava(caminho):
+        return _registra_historico(caminho, saida, mapa, data, n_linhas, soma, total_pdf, ok, agora)
+
+
+def _registra_historico(caminho, saida, mapa, data, n_linhas, soma, total_pdf, ok, agora):
     agora = agora or datetime.datetime.now().replace(microsecond=0)
     if os.path.exists(caminho):
         wb = load_workbook(caminho)
@@ -1027,6 +1058,11 @@ def salva_comentario(pasta, linha, arquivo, texto):
     """Grava o comentário de uma folha no histórico. Confere se a linha ainda é a da
     mesma folha (RuntimeError se o histórico mudou). PermissionError se estiver aberto."""
     caminho = os.path.join(pasta, NOME_HISTORICO)
+    with trava(caminho):
+        _salva_comentario(caminho, linha, arquivo, texto)
+
+
+def _salva_comentario(caminho, linha, arquivo, texto):
     wb = load_workbook(caminho)
     ws = wb.active
     if _como_texto(ws.cell(row=linha, column=CABECALHO_HISTORICO.index("Arquivo") + 1).value) != (arquivo or ""):
@@ -1060,6 +1096,82 @@ def pasta_folhas_padrao():
 
 
 # --------------------------------------------------------------------------
+# Pasta compartilhada: quando escolhida na janela, os arquivos editáveis
+# (vasilhames.csv, cadastro_ajustes.csv, mapa_ordem.csv, apelidos.csv e o cadastro)
+# são lidos e gravados nela, em vez de ao lado do programa. As folhas e o histórico
+# ficam na subpasta "Folhas de Carga".
+_PASTA_DADOS = None
+SUBPASTA_FOLHAS = "Folhas de Carga"
+
+
+def definir_pasta_dados(pasta):
+    global _PASTA_DADOS
+    _PASTA_DADOS = os.path.normpath(pasta) if pasta else None
+
+
+def pasta_dados():
+    return _PASTA_DADOS or pasta_do_app()
+
+
+def acha_cadastro_compartilhado():
+    """O cadastro mais novo da pasta compartilhada (relatorio_Lista_de_produtos*.xlsx), ou None."""
+    if not _PASTA_DADOS:
+        return None
+    achados = glob.glob(os.path.join(_PASTA_DADOS, "relatorio_Lista_de_produtos*.xlsx"))
+    return max(achados, key=os.path.getmtime) if achados else None
+
+
+@contextlib.contextmanager
+def trava(caminho, espera=20):
+    """Evita que duas pessoas gravem o mesmo arquivo da pasta compartilhada ao mesmo
+    tempo: cria '<arquivo>.trava' enquanto grava. Uma trava esquecida (programa fechado
+    no meio) é ignorada depois de 2 minutos."""
+    nome = caminho + ".trava"
+    limite = time.time() + espera
+    while True:
+        try:
+            fd = os.open(nome, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(nome) > 120:
+                    os.remove(nome)
+                    continue
+            except OSError:
+                pass
+            if time.time() > limite:
+                raise RuntimeError(
+                    f"Outra pessoa está salvando o '{os.path.basename(caminho)}' agora. "
+                    "Espere alguns segundos e tente de novo."
+                )
+            time.sleep(0.3)
+            continue
+        try:
+            os.write(fd, f"{socket.gethostname()} {os.getpid()}".encode("utf-8"))
+        finally:
+            os.close(fd)
+        break
+    try:
+        yield
+    finally:
+        try:
+            os.remove(nome)
+        except OSError:
+            pass
+
+
+def marca_arquivo(caminho):
+    """Data da última mudança do arquivo (None se não existe): para saber se outra
+    pessoa mudou o arquivo enquanto a lista estava aberta na tela."""
+    try:
+        return os.path.getmtime(caminho)
+    except OSError:
+        return None
+
+
+class ArquivoMudou(RuntimeError):
+    pass
+
+
 def pasta_do_app():
     """Pasta onde estão o script (ou o .exe), usada para achar apelidos.csv e o cadastro."""
     if getattr(sys, "frozen", False):
@@ -1069,7 +1181,7 @@ def pasta_do_app():
 
 def acha_mapa_csv():
     """mapa_ordem.csv: primeiro ao lado do programa (editável), depois o que vai dentro do .exe."""
-    cands = [os.path.join(pasta_do_app(), "mapa_ordem.csv")]
+    cands = [os.path.join(pasta_dados(), "mapa_ordem.csv")]
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         cands.append(os.path.join(sys._MEIPASS, "mapa_ordem.csv"))
     cands.append(os.path.join(os.getcwd(), "mapa_ordem.csv"))
@@ -1098,7 +1210,9 @@ def le_ordem_mapa(caminho):
 
 
 def acha_cadastro(pasta_pdf, pasta_script):
-    for pasta in (pasta_pdf, os.getcwd(), pasta_script):
+    for pasta in (_PASTA_DADOS, pasta_pdf, os.getcwd(), pasta_script):
+        if not pasta:
+            continue
         achados = glob.glob(os.path.join(pasta, "relatorio_Lista_de_produtos*.xlsx"))
         if achados:
             return max(achados, key=os.path.getmtime)
@@ -1112,12 +1226,12 @@ def processar(
     Devolve um dicionário com o resultado (usado pelo terminal e pela janela).
     Levanta RuntimeError com uma mensagem clara quando não dá para continuar."""
     pasta_pdf = os.path.dirname(os.path.abspath(pdf))
-    cadastro = cadastro or acha_cadastro(pasta_pdf, pasta_do_app())
+    cadastro = cadastro or acha_cadastro(pasta_pdf, pasta_dados())
     if not cadastro or not os.path.exists(cadastro):
         raise RuntimeError(
             "Não achei o cadastro (relatorio_Lista_de_produtos...xlsx). Escolha o arquivo do cadastro."
         )
-    apelidos_csv = apelidos_csv or os.path.join(pasta_do_app(), "apelidos.csv")
+    apelidos_csv = apelidos_csv or os.path.join(pasta_dados(), "apelidos.csv")
 
     ajustes = le_ajustes_cadastro()
     por_ref, variantes = le_cadastro(cadastro, ajustes)

@@ -18,6 +18,26 @@ Depois de gerar, dá para escolher:
 - **Imprimir**: manda a folha direto para a impressora padrão do Windows (precisa do Excel instalado). O programa pergunta antes de imprimir, e avisa de novo se a conferência não bateu. Para sair frente e verso, a impressora padrão tem que estar configurada para imprimir nos dois lados.
 - **Abrir planilha**: abre a folha no Excel para conferir ou imprimir por lá.
 
+### Pasta compartilhada (escritório todo)
+
+Para várias pessoas usarem o programa com as mesmas folhas e listas:
+
+1. Crie uma pasta que todos acessam: uma pasta da rede da empresa (melhor opção), do OneDrive/SharePoint ou do Google Drive para computador.
+2. Em **cada** computador, abra o programa, vá na aba **Pasta compartilhada**, clique em **Escolher pasta compartilhada...** e escolha **a mesma pasta**. É só uma vez; o programa lembra.
+
+A partir daí ficam nessa pasta, para todos:
+- as folhas e o `Histórico de cargas.xlsx`, na subpasta **Folhas de Carga** (com os comentários);
+- `vasilhames.csv`, `cadastro_ajustes.csv` (aba Produtos) e, se existirem, `mapa_ordem.csv` e `apelidos.csv`;
+- o cadastro de produtos (`relatorio_Lista_de_produtos...xlsx`): o programa usa sempre **o mais novo** que estiver na pasta. Para atualizar o cadastro de todos, basta colocar o novo lá; ao trocar o cadastro no programa, ele pergunta se quer copiar para a pasta.
+
+Na primeira vez, o computador leva para a pasta compartilhada a lista de vasilhames, os ajustes de produtos e o cadastro dele, se a pasta ainda não tiver. Se a pasta já tiver esses arquivos, vale o que está lá. As folhas antigas de cada computador continuam onde estavam.
+
+Cuidados:
+- Se duas pessoas salvarem ao mesmo tempo (folha, comentário, vasilhame, produto), o programa espera uma terminar para a outra gravar (arquivo `.trava`, que some sozinho). Se alguém mudou a lista de vasilhames enquanto ela estava aberta na sua tela, o programa avisa e recarrega, para não apagar a mudança da outra pessoa.
+- No OneDrive/Google Drive, a mudança só aparece no outro computador depois que o arquivo sincroniza. Evite duas pessoas mexerem na mesma lista no mesmo minuto.
+- Se a pasta estiver fora do ar (rede caiu, OneDrive desligado), o programa avisa e **não gera a folha**, para não ficar uma parte das folhas em cada computador.
+- **Parar de usar (só este computador)** volta este computador para Documentos\\Folhas de Carga e para as listas locais. Nada é apagado.
+
 ### Histórico de cargas
 
 Cada folha gerada ganha uma linha no **`Histórico de cargas.xlsx`**, na mesma pasta das folhas. As linhas ficam em ordem cronológica: a mais nova sempre vai no fim. Cada linha tem a hora em que a folha foi gerada, a data e o nome do mapa, o número de linhas, os volumes, o total do sistema e a conferência (OK, NÃO BATEU ou SEM TOTAL). Clicando no nome do arquivo, a folha abre.

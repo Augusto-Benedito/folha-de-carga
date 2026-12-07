@@ -5,6 +5,8 @@ PDF "Relatório de produtos - Pré-Venda" do sistema.
 Uso normal: abrir o programa, escolher o PDF do dia e clicar em "Gerar folha".
 A aba "Histórico" mostra as folhas já geradas (do "Histórico de cargas.xlsx").
 A aba "Vasilhames" mostra e edita a lista do vasilhames.csv.
+A aba "Pasta compartilhada" liga o programa a uma pasta da rede/OneDrive, para o
+escritório todo usar as mesmas folhas, histórico, vasilhames e produtos.
 A aba "Produtos" mostra o cadastro e guarda ajustes (novo, alterado, excluído) no
 cadastro_ajustes.csv, que vale por cima da planilha do sistema.
 Atalho: arrastar o PDF em cima do ícone do programa (.exe) já abre e gera.
@@ -15,6 +17,7 @@ Este arquivo precisa estar na mesma pasta do gerar_folha_carga.py
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import traceback
@@ -174,8 +177,19 @@ class App(tk.Tk):
         # Todas as folhas (e o histórico) ficam numa pasta só: Documentos\Folhas de Carga,
         # ou a que for escolhida em "Trocar pasta...".
         self.var_pasta_hist = tk.StringVar(value=self.cfg.get("pasta_folhas") or core.pasta_folhas_padrao())
+        self.btns_trocar_pasta = []
+        comp = self.cfg.get("pasta_compartilhada")
+        if comp:
+            core.definir_pasta_dados(comp)
+            self.var_pasta_hist.set(os.path.join(comp, core.SUBPASTA_FOLHAS))
+            cad_comp = core.acha_cadastro_compartilhado() if os.path.isdir(comp) else None
+            if cad_comp:
+                self.var_cad.set(cad_comp)
 
         self._monta()
+        self._atualiza_tela_compartilhada()
+        if comp and not os.path.isdir(comp):
+            self.after(300, self._avisa_compartilhada_fora)
         if pdf_inicial and os.path.exists(pdf_inicial):
             self.var_pdf.set(pdf_inicial)
             self.after(200, self.gerar)
@@ -191,10 +205,13 @@ class App(tk.Tk):
         self.abas.add(self.aba_vas, text="  Vasilhames  ")
         self.aba_prod = ttk.Frame(self.abas)
         self.abas.add(self.aba_prod, text="  Produtos  ")
+        self.aba_comp = ttk.Frame(self.abas)
+        self.abas.add(self.aba_comp, text="  Pasta compartilhada  ")
         self._monta_gerar(quadro)
         self._monta_historico(self.aba_hist)
         self._monta_vasilhames(self.aba_vas)
         self._monta_produtos(self.aba_prod)
+        self._monta_compartilhada(self.aba_comp)
         # Ao abrir a aba Histórico ou Vasilhames, a lista é lida de novo do arquivo.
         self.abas.bind("<<NotebookTabChanged>>", self._mudou_aba)
 
@@ -235,9 +252,9 @@ class App(tk.Tk):
         ttk.Entry(quadro, textvariable=self.var_pasta_hist, state="readonly").grid(
             row=7, column=0, columnspan=2, sticky="ew", **pad
         )
-        ttk.Button(quadro, text="Trocar pasta...", command=self.escolhe_pasta_hist).grid(
-            row=7, column=2, sticky="e", **pad
-        )
+        b = ttk.Button(quadro, text="Trocar pasta...", command=self.escolhe_pasta_hist)
+        b.grid(row=7, column=2, sticky="e", **pad)
+        self.btns_trocar_pasta.append(b)
 
         self.btn_gerar = ttk.Button(quadro, text="GERAR FOLHA", command=self.gerar)
         self.btn_gerar.grid(row=8, column=0, columnspan=3, sticky="ew", padx=12, pady=(14, 6), ipady=8)
@@ -280,7 +297,9 @@ class App(tk.Tk):
         ttk.Entry(topo, textvariable=self.var_pasta_hist, state="readonly").pack(
             side="left", fill="x", expand=True, padx=8
         )
-        ttk.Button(topo, text="Trocar pasta...", command=self.escolhe_pasta_hist).pack(side="left")
+        b = ttk.Button(topo, text="Trocar pasta...", command=self.escolhe_pasta_hist)
+        b.pack(side="left")
+        self.btns_trocar_pasta.append(b)
 
         self.lbl_hist = tk.Label(aba, text="", font=("Segoe UI", 10), anchor="w")
         self.lbl_hist.pack(fill="x", padx=12, pady=(4, 2))
@@ -347,6 +366,8 @@ class App(tk.Tk):
     def _usa_pasta_hist(self, pasta):
         pasta = os.path.normpath(pasta)
         self.var_pasta_hist.set(pasta)
+        if self.cfg.get("pasta_compartilhada"):
+            return
         if self.cfg.get("pasta_folhas") != pasta:
             self.cfg["pasta_folhas"] = pasta
             salva_config(self.cfg)
@@ -542,6 +563,7 @@ class App(tk.Tk):
             side="right", padx=8
         )
         self.linhas_vas = []
+        self.marca_vas = None
         self.item_vas = {}
         self.produtos_cadastro = None
 
@@ -555,6 +577,9 @@ class App(tk.Tk):
 
     def carrega_vasilhames(self):
         caminho = core.acha_vasilhames_csv()
+        # Data do arquivo editável quando a lista foi lida: ao gravar, se mudou, outra
+        # pessoa (na pasta compartilhada) mexeu nele no meio tempo.
+        self.marca_vas = core.marca_arquivo(core.caminho_vasilhames_editavel())
         self.linhas_vas = []
         if caminho:
             try:
@@ -621,7 +646,11 @@ class App(tk.Tk):
         """Grava e recarrega. Devolve True se gravou."""
         caminho = core.caminho_vasilhames_editavel()
         try:
-            core.salva_vasilhames(caminho, linhas)
+            core.salva_vasilhames(caminho, linhas, self.marca_vas)
+        except core.ArquivoMudou as e:
+            messagebox.showwarning("Vasilhames", str(e))
+            self.carrega_vasilhames()
+            return False
         except PermissionError:
             messagebox.showerror(
                 "Vasilhames",
@@ -633,13 +662,14 @@ class App(tk.Tk):
         except (RuntimeError, OSError) as e:
             messagebox.showerror("Vasilhames", f"Não gravei nada:\n\n{e}")
             return False
+        self.marca_vas = core.marca_arquivo(caminho)
         self.linhas_vas = core.le_linhas_vasilhames(caminho)
         self.mostra_vasilhames()
         return True
 
     def _produtos_do_cadastro(self):
         """Nomes dos produtos do cadastro (sem a embalagem), para sugerir na hora de adicionar."""
-        cad = self.var_cad.get().strip()
+        cad = self._cadastro_atual()
         if self.produtos_cadastro is not None and self.produtos_cadastro[0] == cad:
             return self.produtos_cadastro[1]
         nomes = []
@@ -916,7 +946,7 @@ class App(tk.Tk):
 
     def carrega_produtos(self, forcar=False):
         """Lê o cadastro do sistema (só quando mudou) e os ajustes."""
-        cad = self.var_cad.get().strip()
+        cad = self._cadastro_atual()
         self.erro_prod = ""
         if cad and os.path.exists(cad):
             marca = (cad, os.path.getmtime(cad))
@@ -997,9 +1027,11 @@ class App(tk.Tk):
     def _selecionados_prod(self):
         return [self.item_prod[i] for i in self.tabela_prod.selection() if i in self.item_prod]
 
-    def _grava_ajustes(self, ajustes, ref_mostrar=None):
+    def _grava_ajustes(self, mudancas, ref_mostrar=None):
+        """mudancas = {referência: nome, '' = excluído, None = volta ao sistema}. Grava só
+        isso em cima do arquivo atual (não apaga o que outra pessoa mudou)."""
         try:
-            core.salva_ajustes_cadastro(ajustes)
+            ajustes = core.altera_ajustes_cadastro(mudancas)
         except PermissionError:
             messagebox.showerror(
                 "Produtos",
@@ -1008,7 +1040,7 @@ class App(tk.Tk):
                 "FolhaDeCarga.exe para outra pasta (ex.: Documentos).",
             )
             return False
-        except OSError as e:
+        except (OSError, RuntimeError) as e:
             messagebox.showerror("Produtos", f"Não gravei nada:\n\n{e}")
             return False
         self.ajustes = ajustes
@@ -1035,12 +1067,7 @@ class App(tk.Tk):
         if not r:
             return
         ref, nome = r
-        ajustes = dict(self.ajustes)
-        if self.nomes_sistema.get(ref) == nome:
-            ajustes.pop(ref, None)
-        else:
-            ajustes[ref] = nome
-        self._grava_ajustes(ajustes, ref)
+        self._grava_ajustes({ref: None if self.nomes_sistema.get(ref) == nome else nome}, ref)
 
     def edita_produto(self):
         sel = self._selecionados_prod()
@@ -1052,12 +1079,8 @@ class App(tk.Tk):
         if not r:
             return
         _ref, nome = r
-        ajustes = dict(self.ajustes)
-        if self.nomes_sistema.get(ref) == nome:
-            ajustes.pop(ref, None)  # voltou a ser igual ao sistema
-        else:
-            ajustes[ref] = nome
-        self._grava_ajustes(ajustes, ref)
+        # Igual ao sistema = não precisa de ajuste.
+        self._grava_ajustes({ref: None if self.nomes_sistema.get(ref) == nome else nome}, ref)
 
     def exclui_produto(self):
         sel = [r for r in self._selecionados_prod() if core.situacao_produto(r, self.nomes_sistema, self.ajustes) != "Excluído"]
@@ -1075,13 +1098,8 @@ class App(tk.Tk):
             icon="warning",
         ):
             return
-        ajustes = dict(self.ajustes)
-        for ref in sel:
-            if ref in self.nomes_sistema:
-                ajustes[ref] = ""  # marca como excluído (a planilha do sistema não é mexida)
-            else:
-                ajustes.pop(ref, None)  # produto que só existia aqui: some de vez
-        self._grava_ajustes(ajustes)
+        # Do sistema: marca como excluído (a planilha não é mexida). Só existia aqui: some de vez.
+        self._grava_ajustes({ref: "" if ref in self.nomes_sistema else None for ref in sel})
 
     def desfaz_produto(self):
         sel = [r for r in self._selecionados_prod() if r in self.ajustes]
@@ -1099,8 +1117,7 @@ class App(tk.Tk):
             "Produto novo (que não existe no sistema) é apagado.",
         ):
             return
-        ajustes = {r: n for r, n in self.ajustes.items() if r not in sel}
-        self._grava_ajustes(ajustes)
+        self._grava_ajustes({r: None for r in sel})
 
     def _janela_produto(self, titulo, ref, nome, editando=False):
         """Janela de adicionar/editar. Devolve (referência, nome) ou None se cancelou."""
@@ -1184,6 +1201,166 @@ class App(tk.Tk):
         return resultado.get("r")
 
     # ----------------------------------------------------------------------
+    # Aba Pasta compartilhada: o escritório todo usa a mesma pasta (rede ou OneDrive)
+    # para folhas, histórico, vasilhames, ajustes de produtos e cadastro.
+    ARQS_COMPARTILHADOS = ["vasilhames.csv", core.NOME_AJUSTES, "mapa_ordem.csv", "apelidos.csv"]
+
+    def _monta_compartilhada(self, aba):
+        ttk.Label(aba, text="Pasta compartilhada do escritório", font=("Segoe UI", 12, "bold")).pack(
+            anchor="w", padx=12, pady=(12, 4)
+        )
+        ttk.Label(
+            aba,
+            justify="left",
+            wraplength=760,
+            text=(
+                "Escolha uma pasta que todo mundo do escritório acessa (pasta da rede da empresa, "
+                "OneDrive ou Google Drive para computador). Cada pessoa escolhe a MESMA pasta no "
+                "seu computador, uma vez só. A partir daí ficam nela, para todos:\n\n"
+                "  • as folhas geradas e o Histórico de cargas (subpasta \"Folhas de Carga\");\n"
+                "  • a lista de vasilhames e as mudanças feitas na aba Produtos;\n"
+                "  • o cadastro de produtos (o programa usa sempre o mais novo que estiver lá).\n\n"
+                "Se duas pessoas salvarem ao mesmo tempo, o programa espera uma terminar para a outra "
+                "gravar. Numa pasta da rede isso funciona na hora; no OneDrive/Google Drive a outra "
+                "pessoa só vê a mudança depois que o arquivo sincroniza."
+            ),
+        ).pack(anchor="w", padx=12)
+        self.lbl_comp = tk.Label(aba, text="", font=("Segoe UI", 10, "bold"), anchor="w", justify="left")
+        self.lbl_comp.pack(fill="x", padx=12, pady=(14, 4))
+        self.lbl_comp.bind("<Configure>", lambda e: self.lbl_comp.config(wraplength=max(200, e.width - 10)))
+        barra = ttk.Frame(aba)
+        barra.pack(fill="x", padx=12, pady=8)
+        ttk.Button(barra, text="Escolher pasta compartilhada...", command=self.escolhe_compartilhada).pack(side="left")
+        self.btn_comp_abrir = ttk.Button(barra, text="Abrir pasta", command=self._abre_compartilhada)
+        self.btn_comp_abrir.pack(side="left", padx=8)
+        self.btn_comp_parar = ttk.Button(
+            barra, text="Parar de usar (só este computador)", command=self.para_compartilhada
+        )
+        self.btn_comp_parar.pack(side="left")
+
+    def _atualiza_tela_compartilhada(self):
+        comp = self.cfg.get("pasta_compartilhada")
+        estado = "disabled" if comp else "normal"
+        for b in self.btns_trocar_pasta:
+            b.config(state=estado)
+        self.btn_comp_abrir.config(state="normal" if comp else "disabled")
+        self.btn_comp_parar.config(state="normal" if comp else "disabled")
+        if not comp:
+            self.lbl_comp.config(
+                text="Agora: usando só este computador (folhas em Documentos\\Folhas de Carga).", fg="#444444"
+            )
+        elif os.path.isdir(comp):
+            self.lbl_comp.config(text=f"Agora: usando a pasta compartilhada\n{comp}", fg="#1b7a2b")
+        else:
+            self.lbl_comp.config(
+                text=f"Agora: pasta compartilhada FORA DO AR (rede desconectada?)\n{comp}", fg="#b00020"
+            )
+
+    def _avisa_compartilhada_fora(self):
+        self._atualiza_tela_compartilhada()
+        messagebox.showwarning(
+            "Pasta compartilhada",
+            f"Não consegui acessar a pasta compartilhada:\n{self.cfg.get('pasta_compartilhada')}\n\n"
+            "Confira se o computador está na rede (ou se o OneDrive está ligado) e tente de novo. "
+            "Para não misturar as folhas, o programa não gera a folha enquanto a pasta estiver fora do ar.",
+        )
+
+    def _abre_compartilhada(self):
+        comp = self.cfg.get("pasta_compartilhada")
+        if comp and os.path.isdir(comp):
+            abre_no_sistema(comp)
+        else:
+            self._avisa_compartilhada_fora()
+
+    def _cadastro_atual(self):
+        """Na pasta compartilhada: o cadastro mais novo de lá; senão, o escolhido aqui."""
+        comp = self.cfg.get("pasta_compartilhada")
+        if comp and os.path.isdir(comp):
+            cad = core.acha_cadastro_compartilhado()
+            if cad:
+                if cad != self.var_cad.get():
+                    self.var_cad.set(cad)
+                return cad
+        return self.var_cad.get().strip()
+
+    def escolhe_compartilhada(self):
+        self._pergunta_salvar_comentario()
+        p = filedialog.askdirectory(title="Escolha a pasta compartilhada do escritório")
+        if not p:
+            return
+        p = os.path.normpath(p)
+        if not messagebox.askyesno(
+            "Pasta compartilhada",
+            f"Usar esta pasta para o escritório todo?\n\n{p}\n\nAs folhas novas, o histórico, os "
+            "vasilhames e os produtos passam a ficar nela.",
+        ):
+            return
+        feitos, avisos = [], []
+        # Leva para lá o que foi mudado neste computador, se lá ainda não tiver.
+        local = core.pasta_do_app()
+        for nome in self.ARQS_COMPARTILHADOS:
+            origem, destino = os.path.join(local, nome), os.path.join(p, nome)
+            if os.path.normcase(origem) == os.path.normcase(destino) or not os.path.exists(origem):
+                continue
+            if os.path.exists(destino):
+                avisos.append(f"{nome}: a pasta já tinha um; vale o de lá (o deste computador não foi usado).")
+                continue
+            try:
+                shutil.copy2(origem, destino)
+                feitos.append(f"{nome} copiado deste computador.")
+            except OSError as e:
+                avisos.append(f"{nome}: não consegui copiar ({e}).")
+        core.definir_pasta_dados(p)
+        cad = self.var_cad.get().strip()
+        if not core.acha_cadastro_compartilhado() and cad and os.path.exists(cad):
+            if messagebox.askyesno(
+                "Cadastro", "A pasta ainda não tem o cadastro de produtos. Copiar o cadastro deste computador para lá?"
+            ):
+                try:
+                    shutil.copy(cad, os.path.join(p, os.path.basename(cad)))
+                    feitos.append("Cadastro de produtos copiado.")
+                except OSError as e:
+                    avisos.append(f"Cadastro: não consegui copiar ({e}).")
+        try:
+            os.makedirs(os.path.join(p, core.SUBPASTA_FOLHAS), exist_ok=True)
+        except OSError as e:
+            avisos.append(f"Não consegui criar a pasta '{core.SUBPASTA_FOLHAS}' ({e}).")
+        self.cfg["pasta_compartilhada"] = p
+        salva_config(self.cfg)
+        self.var_pasta_hist.set(os.path.join(p, core.SUBPASTA_FOLHAS))
+        self._cadastro_atual()
+        self.cad_lido = None
+        self.produtos_cadastro = None
+        self._atualiza_tela_compartilhada()
+        texto = "Pronto! Este computador agora usa a pasta compartilhada."
+        if feitos:
+            texto += "\n\n" + "\n".join(feitos)
+        if avisos:
+            texto += "\n\nAtenção:\n" + "\n".join(avisos)
+        texto += (
+            "\n\nAs folhas antigas deste computador continuam onde estavam. Nos outros computadores, "
+            "abra esta aba e escolha a mesma pasta."
+        )
+        messagebox.showinfo("Pasta compartilhada", texto)
+
+    def para_compartilhada(self):
+        if not messagebox.askyesno(
+            "Pasta compartilhada",
+            "Parar de usar a pasta compartilhada neste computador?\n\nAs folhas novas voltam para "
+            "Documentos\\Folhas de Carga e as listas voltam a ser as deste computador. Nada é apagado.",
+        ):
+            return
+        self._pergunta_salvar_comentario()
+        self.cfg.pop("pasta_compartilhada", None)
+        salva_config(self.cfg)
+        core.definir_pasta_dados(None)
+        self.var_pasta_hist.set(self.cfg.get("pasta_folhas") or core.pasta_folhas_padrao())
+        self.var_cad.set(self.cfg.get("cadastro", ""))
+        self.cad_lido = None
+        self.produtos_cadastro = None
+        self._atualiza_tela_compartilhada()
+
+    # ----------------------------------------------------------------------
     def escolhe_pdf(self):
         p = filedialog.askopenfilename(
             title="Escolha o PDF do sistema", filetypes=[("PDF", "*.pdf"), ("Todos", "*.*")]
@@ -1196,10 +1373,24 @@ class App(tk.Tk):
             title="Escolha o cadastro de produtos (.xlsx)",
             filetypes=[("Excel", "*.xlsx"), ("Todos", "*.*")],
         )
-        if p:
-            self.var_cad.set(p)
-            self.cfg["cadastro"] = p
-            salva_config(self.cfg)
+        if not p:
+            return
+        comp = self.cfg.get("pasta_compartilhada")
+        if comp and os.path.isdir(comp) and os.path.normcase(os.path.dirname(os.path.abspath(p))) != os.path.normcase(comp):
+            if messagebox.askyesno(
+                "Cadastro",
+                "Copiar este cadastro para a pasta compartilhada?\n\nAssim todo o escritório passa a "
+                "usar este cadastro (o programa sempre usa o mais novo de lá).",
+            ):
+                try:
+                    destino = os.path.join(comp, os.path.basename(p))
+                    shutil.copy(p, destino)  # copy (e não copy2): a cópia fica sendo a mais nova
+                    p = destino
+                except OSError as e:
+                    messagebox.showerror("Cadastro", f"Não consegui copiar:\n{e}")
+        self.var_cad.set(p)
+        self.cfg["cadastro"] = p
+        salva_config(self.cfg)
 
     def mostra(self, texto, cor, detalhes=""):
         self.lbl_status.config(text=texto, fg=cor)
@@ -1213,7 +1404,11 @@ class App(tk.Tk):
         if not pdf:
             messagebox.showinfo("Falta o PDF", "Clique em 'Escolher PDF...' e selecione o PDF do dia.")
             return
-        cad = self.var_cad.get().strip() or None
+        comp = self.cfg.get("pasta_compartilhada")
+        if comp and not os.path.isdir(comp):
+            self._avisa_compartilhada_fora()
+            return
+        cad = self._cadastro_atual() or None
         ordem = ORDENS[self.var_ordem.get()]
         self.cfg["ordem_v2"] = ordem
         salva_config(self.cfg)
@@ -1254,8 +1449,9 @@ class App(tk.Tk):
             self.resultado = r
             if r["cadastro"] and r["cadastro"] != self.var_cad.get():
                 self.var_cad.set(r["cadastro"])
-                self.cfg["cadastro"] = r["cadastro"]
-                salva_config(self.cfg)
+                if not self.cfg.get("pasta_compartilhada"):
+                    self.cfg["cadastro"] = r["cadastro"]
+                    salva_config(self.cfg)
             if r["ok"]:
                 cor = "#1b7a2b"
                 msg = f"CONFERÊNCIA OK  -  total {r['soma']:g}"

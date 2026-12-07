@@ -1,3 +1,4 @@
+import time
 import datetime
 import pytest
 """
@@ -824,3 +825,57 @@ def test_historico_antigo_ganha_coluna_comentario(tmp_path):
 def test_pasta_padrao_em_documentos():
     p = core.pasta_folhas_padrao()
     assert os.path.basename(p) == "Folhas de Carga"
+
+
+# ---- Pasta compartilhada ----
+def test_trava_impede_dois_ao_mesmo_tempo(tmp_path):
+    arq = str(tmp_path / "x.csv")
+    with core.trava(arq):
+        assert os.path.exists(arq + ".trava")
+        with pytest.raises(RuntimeError, match="Outra pessoa"):
+            with core.trava(arq, espera=0.5):
+                pass
+    assert not os.path.exists(arq + ".trava")  # soltou
+    with core.trava(arq):  # dá para travar de novo
+        pass
+
+
+def test_trava_esquecida_e_ignorada(tmp_path):
+    arq = str(tmp_path / "x.csv")
+    open(arq + ".trava", "w").close()
+    velho = time.time() - 600
+    os.utime(arq + ".trava", (velho, velho))
+    with core.trava(arq, espera=0.5):
+        pass
+
+
+def test_vasilhames_mudou_enquanto_estava_aberto(tmp_path):
+    arq = str(tmp_path / "vasilhames.csv")
+    core.salva_vasilhames(arq, [{"produto": "A RET", "vasilhame": "X", "garrafas_por_casco": "12"}])
+    marca = core.marca_arquivo(arq)
+    os.utime(arq, (marca + 5, marca + 5))  # outra pessoa gravou depois
+    with pytest.raises(core.ArquivoMudou):
+        core.salva_vasilhames(arq, [{"produto": "B RET", "vasilhame": "X", "garrafas_por_casco": "12"}], marca)
+    assert core.le_linhas_vasilhames(arq)[0]["produto"] == "A RET"
+    core.salva_vasilhames(arq, [{"produto": "B RET", "vasilhame": "X", "garrafas_por_casco": "12"}], marca + 5)
+
+
+def test_ajustes_de_duas_pessoas_nao_se_apagam(tmp_path):
+    arq = str(tmp_path / "aj.csv")
+    core.altera_ajustes_cadastro({"1": "PRODUTO UM 600ML FD 12X1"}, arq)  # pessoa A
+    core.altera_ajustes_cadastro({"2": ""}, arq)  # pessoa B, com a tela aberta antes da mudança de A
+    assert core.le_ajustes_cadastro(arq) == {"1": "PRODUTO UM 600ML FD 12X1", "2": ""}
+    assert core.altera_ajustes_cadastro({"1": None}, arq) == {"2": ""}  # desfazer
+
+
+def test_pasta_compartilhada_muda_onde_os_arquivos_ficam(tmp_path):
+    try:
+        core.definir_pasta_dados(str(tmp_path))
+        assert core.caminho_vasilhames_editavel() == str(tmp_path / "vasilhames.csv")
+        assert core.caminho_ajustes_cadastro() == str(tmp_path / core.NOME_AJUSTES)
+        assert core.acha_cadastro_compartilhado() is None
+        (tmp_path / "relatorio_Lista_de_produtos_1.xlsx").write_bytes(b"")
+        assert core.acha_cadastro_compartilhado() == str(tmp_path / "relatorio_Lista_de_produtos_1.xlsx")
+    finally:
+        core.definir_pasta_dados(None)
+    assert core.caminho_vasilhames_editavel() == os.path.join(core.pasta_do_app(), "vasilhames.csv")
