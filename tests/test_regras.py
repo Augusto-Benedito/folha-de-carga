@@ -183,6 +183,8 @@ def _processar_com_pdf_falso(tmp_path, monkeypatch):
     wb.save(cadastro)
     itens = [{"ref": "1", "nome": "COCA COLA 600ML FD 12X1", "qtd": 3.0}]
     monkeypatch.setattr(core, "le_pdf", lambda pdf: (itens, 3.0, "26/11/2026", None))
+    # Ajustes do cadastro numa pasta de teste (não usa o arquivo de quem roda os testes).
+    monkeypatch.setattr(core, "caminho_ajustes_cadastro", lambda: str(tmp_path / core.NOME_AJUSTES))
     pdf = str(tmp_path / "MAPA_PALMEIRAS_QUINTA_2026_11_26.pdf")
     return core.processar(pdf, cadastro=cadastro)
 
@@ -731,3 +733,46 @@ def test_insere_linha_no_fim_do_grupo_do_vasilhame():
     nova = {"produto": "F", "vasilhame": "Novo", "garrafas_por_casco": "12"}
     assert [r["produto"] for r in core.insere_linha_vasilhame(linhas, nova)][-1] == "F"
     assert len(linhas) == 4  # não mexe na lista original
+
+
+# ---- Aba Produtos: ajustes do cadastro (cadastro_ajustes.csv) ----
+def test_ajustes_novo_alterado_excluido():
+    sistema = {"1": "COCA COLA 600ML FD 12X1", "2": "FANTA UVA 600ML FD 12X1", "3": "SPRITE 350ML FD 12X1"}
+    ajustes = {"2": "FANTA UVA 600ML CX 24X1", "3": "", "9": "GUARANA KS 290ML RET CX 24X1"}
+    nomes = core.aplica_ajustes(sistema, ajustes)
+    assert nomes == {"1": "COCA COLA 600ML FD 12X1", "2": "FANTA UVA 600ML CX 24X1", "9": "GUARANA KS 290ML RET CX 24X1"}
+    assert sistema["3"] == "SPRITE 350ML FD 12X1"  # não mexe no original
+    sit = {r: core.situacao_produto(r, sistema, ajustes) for r in ("1", "2", "3", "9")}
+    assert sit == {"1": "Sistema", "2": "Alterado", "3": "Excluído", "9": "Novo"}
+    por_ref, variantes = core.monta_cadastro(nomes)
+    assert por_ref["9"] == ("GUARANA KS 290ML RET", "CX", 24)
+    assert core.texto_embalagem("SPRITE 350ML FD 12X1") == "FD 12"
+    assert core.texto_embalagem("PRODUTO SEM EMBALAGEM") == ""
+
+
+def test_ajustes_gravar_e_ler(tmp_path):
+    caminho = str(tmp_path / "ajustes.csv")
+    assert core.le_ajustes_cadastro(caminho) == {}  # sem arquivo = sem ajustes
+    ajustes = {"2": "FANTA UVA 600ML CX 24X1", "3": "", "9": "CACHAÇA NOVA 965ML CX 12X1"}
+    core.salva_ajustes_cadastro(ajustes, caminho)
+    assert core.le_ajustes_cadastro(caminho) == ajustes
+
+
+def test_processar_usa_os_ajustes(tmp_path, monkeypatch):
+    core.salva_ajustes_cadastro(
+        {"1": "COCA COLA 600ML CX 6X1"}, str(tmp_path / core.NOME_AJUSTES)
+    )
+    r = _processar_com_pdf_falso(tmp_path, monkeypatch)
+    assert r["ajustes_cadastro"] == 1
+    assert r["nao_cadastrados"] == []
+    from openpyxl import load_workbook
+
+    ws = load_workbook(r["saida"]).active
+    textos = [ws.cell(row=i, column=2).value for i in range(1, ws.max_row + 1)]
+    assert any("C/6" in str(t) or "CX" in str(t) for t in textos)
+
+
+def test_produto_excluido_vira_fora_do_cadastro(tmp_path, monkeypatch):
+    core.salva_ajustes_cadastro({"1": ""}, str(tmp_path / core.NOME_AJUSTES))
+    r = _processar_com_pdf_falso(tmp_path, monkeypatch)
+    assert r["nao_cadastrados_ref"] == [("1", "COCA COLA 600ML FD 12X1")]

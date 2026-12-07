@@ -5,6 +5,8 @@ PDF "Relatório de produtos - Pré-Venda" do sistema.
 Uso normal: abrir o programa, escolher o PDF do dia e clicar em "Gerar folha".
 A aba "Histórico" mostra as folhas já geradas (do "Histórico de cargas.xlsx").
 A aba "Vasilhames" mostra e edita a lista do vasilhames.csv.
+A aba "Produtos" mostra o cadastro e guarda ajustes (novo, alterado, excluído) no
+cadastro_ajustes.csv, que vale por cima da planilha do sistema.
 Atalho: arrastar o PDF em cima do ícone do programa (.exe) já abre e gera.
 
 Este arquivo precisa estar na mesma pasta do gerar_folha_carga.py
@@ -82,8 +84,12 @@ def texto_detalhes(r):
         L.append("O arquivo do dia estava aberto no Excel, então salvei com outro nome.")
     if r["nao_cadastrados"]:
         L.append("")
-        L.append("ATENÇÃO - produtos que NÃO estão no cadastro (troque por um cadastro mais novo):")
-        L += [f"  - {n}" for n in r["nao_cadastrados"]]
+        L.append("ATENÇÃO - produtos que NÃO estão no cadastro (troque por um cadastro mais novo")
+        L.append("ou adicione na aba Produtos, com a referência abaixo):")
+        if r.get("nao_cadastrados_ref"):
+            L += [f"  - ref. {ref}: {n}" for ref, n in r["nao_cadastrados_ref"]]
+        else:
+            L += [f"  - {n}" for n in r["nao_cadastrados"]]
     if r["sem_tipo"]:
         L.append("")
         L.append("ATENÇÃO - embalagem não reconhecida (aparece com '?' na folha):")
@@ -119,6 +125,8 @@ def texto_detalhes(r):
         L.append("ATENÇÃO: " + r["aviso_historico"])
     L.append("")
     L.append(f"Arquivo: {r['saida']}")
+    if r.get("ajustes_cadastro"):
+        L.append(f"Usando {r['ajustes_cadastro']} mudança(s) do cadastro feitas na aba Produtos.")
     if r.get("historico"):
         L.append(f"Anotado no histórico: {r['historico']}")
     return "\n".join(L)
@@ -178,9 +186,12 @@ class App(tk.Tk):
         self.abas.add(self.aba_hist, text="  Histórico  ")
         self.aba_vas = ttk.Frame(self.abas)
         self.abas.add(self.aba_vas, text="  Vasilhames  ")
+        self.aba_prod = ttk.Frame(self.abas)
+        self.abas.add(self.aba_prod, text="  Produtos  ")
         self._monta_gerar(quadro)
         self._monta_historico(self.aba_hist)
         self._monta_vasilhames(self.aba_vas)
+        self._monta_produtos(self.aba_prod)
         # Ao abrir a aba Histórico ou Vasilhames, a lista é lida de novo do arquivo.
         self.abas.bind("<<NotebookTabChanged>>", self._mudou_aba)
 
@@ -290,6 +301,8 @@ class App(tk.Tk):
             self.carrega_historico()
         elif self.abas.select() == str(self.aba_vas):
             self.carrega_vasilhames()
+        elif self.abas.select() == str(self.aba_prod):
+            self.carrega_produtos()
 
     def escolhe_pasta_hist(self):
         p = filedialog.askdirectory(title="Escolha a pasta onde ficam as folhas de carga")
@@ -520,7 +533,7 @@ class App(tk.Tk):
         nomes = []
         if cad and os.path.exists(cad):
             try:
-                por_ref, _ = core.le_cadastro(cad)
+                por_ref, _ = core.le_cadastro(cad, core.le_ajustes_cadastro())
                 vistos = set()
                 for base, _tipo, _arr in por_ref.values():
                     k = core._chave_vasilhame(base)
@@ -713,6 +726,350 @@ class App(tk.Tk):
         jan.grab_set()
         self.wait_window(jan)
         return resultado.get("linha")
+
+    # ----------------------------------------------------------------------
+    # Aba Produtos: o cadastro do sistema + os ajustes feitos aqui. Os ajustes ficam no
+    # cadastro_ajustes.csv ao lado do programa e valem por cima da planilha do sistema
+    # (não se perdem quando o cadastro é exportado de novo).
+    FILTROS_PROD = [
+        "Todos os produtos",
+        "Só os que eu mudei",
+        "Novos",
+        "Alterados",
+        "Excluídos",
+        "Embalagem não reconhecida",
+    ]
+    LIMITE_PROD = 1500
+
+    def _monta_produtos(self, aba):
+        topo = ttk.Frame(aba)
+        topo.pack(fill="x", padx=12, pady=(10, 4))
+        ttk.Label(topo, text="Procurar:", font=("Segoe UI", 10, "bold")).pack(side="left")
+        self.var_busca_prod = tk.StringVar()
+        ttk.Entry(topo, textvariable=self.var_busca_prod, width=30).pack(side="left", padx=(6, 12))
+        self.var_busca_prod.trace_add("write", lambda *_: self.mostra_produtos())
+        ttk.Label(topo, text="Mostrar:", font=("Segoe UI", 10, "bold")).pack(side="left")
+        self.var_filtro_prod = tk.StringVar(value=self.FILTROS_PROD[0])
+        cmb = ttk.Combobox(
+            topo, textvariable=self.var_filtro_prod, values=self.FILTROS_PROD, state="readonly", width=26
+        )
+        cmb.pack(side="left", padx=6)
+        cmb.bind("<<ComboboxSelected>>", lambda e: self.mostra_produtos())
+        ttk.Button(topo, text="Limpar filtro", command=self._limpa_filtro_prod).pack(side="left", padx=6)
+
+        self.lbl_prod = tk.Label(aba, text="", font=("Segoe UI", 10), anchor="w", justify="left")
+        self.lbl_prod.pack(fill="x", padx=12, pady=(4, 2))
+        self.lbl_prod.bind("<Configure>", lambda e: self.lbl_prod.config(wraplength=max(200, e.width - 10)))
+
+        meio = ttk.Frame(aba)
+        meio.pack(fill="both", expand=True, padx=12, pady=4)
+        self.tabela_prod = ttk.Treeview(
+            meio, columns=("ref", "nome", "emb", "sit"), show="headings", selectmode="extended"
+        )
+        for col, titulo, largura, alinha, estica in (
+            ("ref", "Referência", 100, "center", False),
+            ("nome", "Nome (como no sistema, com a embalagem)", 420, "w", True),
+            ("emb", "Embalagem lida", 110, "center", False),
+            ("sit", "Situação", 100, "center", False),
+        ):
+            self.tabela_prod.heading(col, text=titulo)
+            self.tabela_prod.column(col, width=largura, anchor=alinha, stretch=estica)
+        self.tabela_prod.tag_configure("Novo", foreground="#1b5e20")
+        self.tabela_prod.tag_configure("Alterado", foreground="#0d47a1")
+        self.tabela_prod.tag_configure("Excluído", foreground="#999999")
+        self.tabela_prod.tag_configure("sem_emb", background="#fff2cc")
+        rolagem = ttk.Scrollbar(meio, orient="vertical", command=self.tabela_prod.yview)
+        self.tabela_prod.configure(yscrollcommand=rolagem.set)
+        self.tabela_prod.pack(side="left", fill="both", expand=True)
+        rolagem.pack(side="right", fill="y")
+        self.tabela_prod.bind("<Double-1>", lambda e: self.edita_produto())
+        self.tabela_prod.bind("<Delete>", lambda e: self.exclui_produto())
+
+        barra = ttk.Frame(aba)
+        barra.pack(fill="x", padx=12, pady=(4, 8))
+        ttk.Button(barra, text="Adicionar...", command=self.adiciona_produto).pack(side="left")
+        ttk.Button(barra, text="Editar...", command=self.edita_produto).pack(side="left", padx=8)
+        ttk.Button(barra, text="Excluir", command=self.exclui_produto).pack(side="left")
+        ttk.Button(barra, text="Desfazer minha mudança", command=self.desfaz_produto).pack(side="left", padx=8)
+        ttk.Button(barra, text="Atualizar", command=lambda: self.carrega_produtos(forcar=True)).pack(side="right")
+        self.nomes_sistema = {}
+        self.cad_lido = None
+        self.ajustes = {}
+        self.item_prod = {}
+
+    def _limpa_filtro_prod(self):
+        self.var_busca_prod.set("")
+        self.var_filtro_prod.set(self.FILTROS_PROD[0])
+        self.mostra_produtos()
+
+    def carrega_produtos(self, forcar=False):
+        """Lê o cadastro do sistema (só quando mudou) e os ajustes."""
+        cad = self.var_cad.get().strip()
+        self.erro_prod = ""
+        if cad and os.path.exists(cad):
+            marca = (cad, os.path.getmtime(cad))
+            if forcar or self.cad_lido != marca:
+                self.config(cursor="watch")
+                self.update_idletasks()
+                try:
+                    self.nomes_sistema = core.le_nomes_cadastro(cad)
+                    self.cad_lido = marca
+                except Exception as e:
+                    self.nomes_sistema, self.cad_lido = {}, None
+                    self.erro_prod = f"Não consegui ler o cadastro: {e}"
+                finally:
+                    self.config(cursor="")
+        else:
+            self.nomes_sistema, self.cad_lido = {}, None
+            self.erro_prod = "Escolha o cadastro de produtos na aba 'Gerar folha' para ver a lista completa."
+        try:
+            self.ajustes = core.le_ajustes_cadastro()
+        except Exception as e:
+            self.ajustes = {}
+            self.erro_prod = f"Não consegui ler o {core.NOME_AJUSTES}: {e}"
+        self.mostra_produtos()
+
+    def _todos_produtos(self):
+        """[(ref, nome mostrado, situação)] do sistema + ajustes; os novos vão no fim."""
+        lista = []
+        for ref, nome in self.nomes_sistema.items():
+            sit = core.situacao_produto(ref, self.nomes_sistema, self.ajustes)
+            lista.append((ref, self.ajustes[ref] if sit == "Alterado" else nome, sit))
+        for ref, nome in self.ajustes.items():
+            if ref not in self.nomes_sistema:
+                lista.append((ref, nome or "(excluído)", core.situacao_produto(ref, self.nomes_sistema, self.ajustes)))
+        return lista
+
+    def mostra_produtos(self):
+        filtro = self.var_filtro_prod.get()
+        busca = core._sem_acento(self.var_busca_prod.get().upper()).split()
+        sel_antes = {self.item_prod.get(i) for i in self.tabela_prod.selection()}
+        self.tabela_prod.delete(*self.tabela_prod.get_children())
+        self.item_prod = {}
+        todos = self._todos_produtos()
+        achados = 0
+        for ref, nome, sit in todos:
+            emb = core.texto_embalagem(nome) if sit != "Excluído" else ""
+            if filtro == "Só os que eu mudei" and sit == "Sistema":
+                continue
+            if filtro in ("Novos", "Alterados", "Excluídos") and sit != filtro.rstrip("s"):
+                continue
+            if filtro == "Embalagem não reconhecida" and (emb or sit == "Excluído"):
+                continue
+            if busca:
+                texto = core._sem_acento(f"{ref} {nome}".upper())
+                if any(p not in texto for p in busca):
+                    continue
+            achados += 1
+            if achados > self.LIMITE_PROD:
+                continue
+            tags = [sit] + (["sem_emb"] if not emb and sit != "Excluído" else [])
+            item = self.tabela_prod.insert("", "end", values=(ref, nome, emb or ("" if sit == "Excluído" else "?"), sit), tags=tags)
+            self.item_prod[item] = ref
+            if ref in sel_antes:
+                self.tabela_prod.selection_add(item)
+                self.tabela_prod.see(item)
+
+        n_mud = sum(1 for _r, _n, sit in todos if sit != "Sistema")
+        texto = (
+            f"{len(self.nomes_sistema)} produto(s) no cadastro do sistema; {n_mud} mudança(s) feita(s) aqui "
+            f"(verde = novo, azul = alterado, cinza = excluído). Mostrando {min(achados, self.LIMITE_PROD)}"
+        )
+        if achados > self.LIMITE_PROD:
+            texto += f" de {achados} (use o Procurar para achar o produto)"
+        texto += ". Fundo amarelo = o programa não reconheceu a embalagem no nome."
+        if self.erro_prod:
+            texto = self.erro_prod + "\n" + texto
+        self.lbl_prod.config(text=texto, fg="#b00020" if self.erro_prod else "#444444")
+
+    def _selecionados_prod(self):
+        return [self.item_prod[i] for i in self.tabela_prod.selection() if i in self.item_prod]
+
+    def _grava_ajustes(self, ajustes, ref_mostrar=None):
+        try:
+            core.salva_ajustes_cadastro(ajustes)
+        except PermissionError:
+            messagebox.showerror(
+                "Produtos",
+                f"Não consegui gravar:\n{core.caminho_ajustes_cadastro()}\n\nSe ele estiver aberto no "
+                "Excel, feche e tente de novo. Se o programa estiver numa pasta protegida, copie o "
+                "FolhaDeCarga.exe para outra pasta (ex.: Documentos).",
+            )
+            return False
+        except OSError as e:
+            messagebox.showerror("Produtos", f"Não gravei nada:\n\n{e}")
+            return False
+        self.ajustes = ajustes
+        self.produtos_cadastro = None  # as sugestões da aba Vasilhames passam a ver a mudança
+        if ref_mostrar:
+            # Garante que o produto mexido apareça na lista, mesmo com filtro.
+            self.var_busca_prod.set(ref_mostrar)
+            self.var_filtro_prod.set(self.FILTROS_PROD[0])
+        self.mostra_produtos()
+        for item, ref in self.item_prod.items():
+            if ref == ref_mostrar:
+                self.tabela_prod.selection_set(item)
+                self.tabela_prod.see(item)
+        return True
+
+    def _nome_atual(self, ref):
+        if ref in self.ajustes:
+            return self.ajustes[ref]
+        return self.nomes_sistema.get(ref, "")
+
+    def adiciona_produto(self):
+        self.carrega_produtos()
+        r = self._janela_produto("Adicionar produto", "", "")
+        if not r:
+            return
+        ref, nome = r
+        ajustes = dict(self.ajustes)
+        if self.nomes_sistema.get(ref) == nome:
+            ajustes.pop(ref, None)
+        else:
+            ajustes[ref] = nome
+        self._grava_ajustes(ajustes, ref)
+
+    def edita_produto(self):
+        sel = self._selecionados_prod()
+        if len(sel) != 1:
+            messagebox.showinfo("Produtos", "Selecione um produto da lista para editar.")
+            return
+        ref = sel[0]
+        r = self._janela_produto("Editar produto", ref, self._nome_atual(ref) or self.nomes_sistema.get(ref, ""), editando=True)
+        if not r:
+            return
+        _ref, nome = r
+        ajustes = dict(self.ajustes)
+        if self.nomes_sistema.get(ref) == nome:
+            ajustes.pop(ref, None)  # voltou a ser igual ao sistema
+        else:
+            ajustes[ref] = nome
+        self._grava_ajustes(ajustes, ref)
+
+    def exclui_produto(self):
+        sel = [r for r in self._selecionados_prod() if core.situacao_produto(r, self.nomes_sistema, self.ajustes) != "Excluído"]
+        if not sel:
+            messagebox.showinfo("Produtos", "Selecione o(s) produto(s) que quer excluir.")
+            return
+        linhas = "\n".join(f"  • {r} - {self._nome_atual(r)}" for r in sel[:15])
+        if len(sel) > 15:
+            linhas += f"\n  ... e mais {len(sel) - 15}"
+        if not messagebox.askyesno(
+            "Excluir",
+            f"Excluir {len(sel)} produto(s) do cadastro?\n\n{linhas}\n\n"
+            "Se um deles vier no PDF, ele sai na folha com o nome do PDF e com o aviso de "
+            "'fora do cadastro'. Dá para desfazer depois.",
+            icon="warning",
+        ):
+            return
+        ajustes = dict(self.ajustes)
+        for ref in sel:
+            if ref in self.nomes_sistema:
+                ajustes[ref] = ""  # marca como excluído (a planilha do sistema não é mexida)
+            else:
+                ajustes.pop(ref, None)  # produto que só existia aqui: some de vez
+        self._grava_ajustes(ajustes)
+
+    def desfaz_produto(self):
+        sel = [r for r in self._selecionados_prod() if r in self.ajustes]
+        if not sel:
+            messagebox.showinfo(
+                "Produtos", "Selecione produto(s) que você mudou aqui (novo, alterado ou excluído)."
+            )
+            return
+        linhas = "\n".join(
+            f"  • {r} ({core.situacao_produto(r, self.nomes_sistema, self.ajustes)})" for r in sel[:15]
+        )
+        if not messagebox.askyesno(
+            "Desfazer",
+            f"Voltar {len(sel)} produto(s) para como está no cadastro do sistema?\n\n{linhas}\n\n"
+            "Produto novo (que não existe no sistema) é apagado.",
+        ):
+            return
+        ajustes = {r: n for r, n in self.ajustes.items() if r not in sel}
+        self._grava_ajustes(ajustes)
+
+    def _janela_produto(self, titulo, ref, nome, editando=False):
+        """Janela de adicionar/editar. Devolve (referência, nome) ou None se cancelou."""
+        jan = tk.Toplevel(self)
+        jan.title(titulo)
+        jan.transient(self)
+        jan.resizable(False, False)
+        jan.geometry(f"+{self.winfo_rootx() + 80}+{self.winfo_rooty() + 80}")
+        pad = {"padx": 10, "pady": 5}
+        resultado = {}
+
+        ttk.Label(jan, text="Referência:", font=("Segoe UI", 10, "bold")).grid(row=0, column=0, sticky="w", **pad)
+        var_ref = tk.StringVar(value=ref)
+        ent_ref = ttk.Entry(jan, textvariable=var_ref, width=16, state="readonly" if editando else "normal")
+        ent_ref.grid(row=0, column=1, sticky="w", **pad)
+        ttk.Label(jan, text="Nome:", font=("Segoe UI", 10, "bold")).grid(row=1, column=0, sticky="w", **pad)
+        var_nome = tk.StringVar(value=nome)
+        ent_nome = ttk.Entry(jan, textvariable=var_nome, width=60)
+        ent_nome.grid(row=1, column=1, sticky="ew", **pad)
+        ttk.Label(
+            jan,
+            text="Escreva como o sistema escreve, com a embalagem no fim. Ex.: SPRITE 350ML FD 12X1",
+            foreground="#666666",
+        ).grid(row=2, column=1, sticky="w", padx=10)
+        lbl_prev = tk.Label(jan, text="", anchor="w", justify="left", font=("Segoe UI", 10))
+        lbl_prev.grid(row=3, column=0, columnspan=2, sticky="w", padx=10, pady=(8, 0))
+        if editando and ref in self.nomes_sistema:
+            ttk.Label(
+                jan, text=f"No sistema: {self.nomes_sistema[ref]}", foreground="#666666"
+            ).grid(row=4, column=0, columnspan=2, sticky="w", padx=10, pady=(4, 0))
+
+        def previa(*_):
+            n = " ".join(var_nome.get().split())
+            if not n:
+                lbl_prev.config(text="", fg="#444444")
+                return
+            base, tipo, arr = core.separa_nome(n)
+            if tipo:
+                emb = f"{tipo} {arr}" if arr else tipo
+                lbl_prev.config(text=f"Na folha: {core.nome_bonito(base)}    |    Embalagem: {emb}", fg="#1b7a2b")
+            else:
+                lbl_prev.config(
+                    text="Não reconheci a embalagem (FD 12X1, CX 24X1, UN...). A quantidade pode sair sem o tipo.",
+                    fg="#b36b00",
+                )
+
+        var_nome.trace_add("write", previa)
+        previa()
+
+        def ok():
+            r = var_ref.get().strip()
+            n = " ".join(var_nome.get().split()).upper()
+            if not r or not n:
+                messagebox.showwarning(titulo, "Preencha a referência e o nome.", parent=jan)
+                return
+            if not editando:
+                sit = core.situacao_produto(r, self.nomes_sistema, self.ajustes)
+                if (r in self.nomes_sistema or r in self.ajustes) and sit != "Excluído":
+                    messagebox.showwarning(
+                        titulo,
+                        f"A referência {r} já existe ({self._nome_atual(r)}). Use o Procurar e edite ela.",
+                        parent=jan,
+                    )
+                    return
+            if not core.separa_nome(n)[1] and not messagebox.askyesno(
+                titulo, "Não reconheci a embalagem no nome. Salvar assim mesmo?", parent=jan
+            ):
+                return
+            resultado["r"] = (r, n)
+            jan.destroy()
+
+        botoes = ttk.Frame(jan)
+        botoes.grid(row=5, column=0, columnspan=2, sticky="e", padx=10, pady=(10, 10))
+        ttk.Button(botoes, text="Salvar", command=ok).pack(side="left")
+        ttk.Button(botoes, text="Cancelar", command=jan.destroy).pack(side="left", padx=(8, 0))
+        jan.bind("<Return>", lambda e: ok())
+        jan.bind("<Escape>", lambda e: jan.destroy())
+        (ent_nome if editando else ent_ref).focus_set()
+        jan.grab_set()
+        self.wait_window(jan)
+        return resultado.get("r")
 
     # ----------------------------------------------------------------------
     def escolhe_pdf(self):

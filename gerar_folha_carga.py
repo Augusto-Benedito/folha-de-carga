@@ -84,31 +84,119 @@ def _como_texto(v):
     return str(v).strip()
 
 
-def le_cadastro(caminho):
+def le_nomes_cadastro(caminho):
+    """Lê a planilha do cadastro do sistema como ela está: {referência: nome}, na ordem dela."""
     wb = load_workbook(caminho, read_only=True, data_only=True)
-    ws = wb.worksheets[0]
-    linhas = ws.iter_rows(values_only=True)
     try:
-        cab = [_como_texto(c).lower() for c in next(linhas)]
-    except StopIteration:
-        raise RuntimeError("O cadastro está vazio.")
-    if "referencia" not in cab or "nome" not in cab:
-        raise RuntimeError("O cadastro não tem as colunas 'referencia' e 'nome'.")
-    i_ref, i_nome = cab.index("referencia"), cab.index("nome")
+        ws = wb.worksheets[0]
+        linhas = ws.iter_rows(values_only=True)
+        try:
+            cab = [_como_texto(c).lower() for c in next(linhas)]
+        except StopIteration:
+            raise RuntimeError("O cadastro está vazio.")
+        if "referencia" not in cab or "nome" not in cab:
+            raise RuntimeError("O cadastro não tem as colunas 'referencia' e 'nome'.")
+        i_ref, i_nome = cab.index("referencia"), cab.index("nome")
+        nomes = {}
+        for lin in linhas:
+            if lin is None or len(lin) <= max(i_ref, i_nome):
+                continue
+            ref, nome = _como_texto(lin[i_ref]), _como_texto(lin[i_nome])
+            if ref and nome:
+                nomes[ref] = nome
+    finally:
+        wb.close()
+    return nomes
+
+
+def aplica_ajustes(nomes, ajustes):
+    """Junta o cadastro do sistema com os ajustes feitos na aba Produtos:
+    nome preenchido = produto novo ou nome trocado; nome vazio = produto excluído."""
+    nomes = dict(nomes)
+    for ref, nome in (ajustes or {}).items():
+        if nome:
+            nomes[ref] = nome
+        else:
+            nomes.pop(ref, None)
+    return nomes
+
+
+def monta_cadastro(nomes):
+    """{referência: nome} -> (por_ref, variantes), como o resto do programa usa."""
     por_ref = {}
     variantes = {}
-    for lin in linhas:
-        if lin is None or len(lin) <= max(i_ref, i_nome):
-            continue
-        ref, nome = _como_texto(lin[i_ref]), _como_texto(lin[i_nome])
-        if not ref or not nome:
-            continue
+    for ref, nome in nomes.items():
         base, tipo, arr = separa_nome(nome)
         por_ref[ref] = (base, tipo, arr)
         if tipo and arr:
             variantes.setdefault((chave(base), tipo), set()).add(arr)
-    wb.close()
     return por_ref, variantes
+
+
+def le_cadastro(caminho, ajustes=None):
+    return monta_cadastro(aplica_ajustes(le_nomes_cadastro(caminho), ajustes))
+
+
+# --------------------------------------------------------------------------
+# Ajustes do cadastro (aba Produtos): cadastro_ajustes.csv ao lado do programa, com as
+# colunas referencia,nome. Vale por cima da planilha do sistema, então não se perde
+# quando o cadastro é exportado de novo. Nome vazio = produto excluído.
+NOME_AJUSTES = "cadastro_ajustes.csv"
+
+
+def caminho_ajustes_cadastro():
+    return os.path.join(pasta_do_app(), NOME_AJUSTES)
+
+
+def le_ajustes_cadastro(caminho=None):
+    """{referência: nome ('' = excluído)}. Sem arquivo = sem ajustes."""
+    caminho = caminho or caminho_ajustes_cadastro()
+    if not os.path.exists(caminho):
+        return {}
+    ajustes = {}
+    with open(caminho, encoding="utf-8-sig", newline="") as f:
+        leitor = csv.DictReader(f, delimiter=_separador_csv(f))
+        cab = [c.strip().lower() for c in (leitor.fieldnames or [])]
+        if not {"referencia", "nome"} <= set(cab):
+            raise RuntimeError(f"O {os.path.basename(caminho)} precisa das colunas: referencia, nome.")
+        for r in leitor:
+            r = {(k or "").strip().lower(): (v or "").strip() for k, v in r.items()}
+            if r.get("referencia"):
+                ajustes[r["referencia"]] = " ".join(r.get("nome", "").split())
+    return ajustes
+
+
+def salva_ajustes_cadastro(ajustes, caminho=None):
+    """Grava os ajustes (PermissionError se o arquivo estiver aberto no Excel)."""
+    caminho = caminho or caminho_ajustes_cadastro()
+    temp = caminho + ".tmp"
+    with open(temp, "w", encoding="utf-8-sig", newline="") as f:
+        escritor = csv.writer(f, lineterminator="\n")
+        escritor.writerow(["referencia", "nome"])
+        for ref, nome in ajustes.items():
+            escritor.writerow([ref.strip(), nome])
+    try:
+        os.replace(temp, caminho)
+    except OSError:
+        os.remove(temp)
+        raise
+
+
+def situacao_produto(ref, nomes_sistema, ajustes):
+    """'Sistema', 'Alterado', 'Novo' ou 'Excluído'."""
+    if ref not in ajustes:
+        return "Sistema"
+    if not ajustes[ref]:
+        return "Excluído"
+    return "Alterado" if ref in nomes_sistema else "Novo"
+
+
+def texto_embalagem(nome):
+    """Como o programa lê a embalagem do nome: 'FD 12', 'CX 24', 'UN' ou '' (não reconheceu)."""
+    _base, tipo, arr = separa_nome(nome)
+    if not tipo:
+        return ""
+    return f"{tipo} {arr}" if arr else tipo
 
 
 # --------------------------------------------------------------------------
@@ -982,7 +1070,8 @@ def processar(
         )
     apelidos_csv = apelidos_csv or os.path.join(pasta_do_app(), "apelidos.csv")
 
-    por_ref, variantes = le_cadastro(cadastro)
+    ajustes = le_ajustes_cadastro()
+    por_ref, variantes = le_cadastro(cadastro, ajustes)
     apelidos = le_apelidos(apelidos_csv)
     itens, total_pdf, data, grupo = le_pdf(pdf)
     if not itens:
@@ -1050,6 +1139,9 @@ def processar(
         "sem_vasilhames_csv": not vasilhames_csv,
         "aviso_historico": aviso_historico,
         "nao_cadastrados": nao_cad,
+        # (referência, nome no PDF) dos que não estão no cadastro, para a aba Produtos.
+        "nao_cadastrados_ref": sorted({(it["ref"], it["nome"]) for it in itens if it["ref"] not in por_ref}),
+        "ajustes_cadastro": len(ajustes),
         "sem_tipo": sorted(set(sem_tipo)),
         "fora_do_mapa": [] if sem_mapa else fora_do_mapa,
         "sem_mapa": sem_mapa,

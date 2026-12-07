@@ -44,6 +44,7 @@ Também dá para gerar na mão com o `criar_exe.bat` (precisa do Python instalad
 | `folha_carga_app.py` | A janela do programa. |
 | `mapa_ordem.csv` | A ordem e as seções do MAPA_ATUAL. Vai dentro do .exe. |
 | `vasilhames.csv` | Quais produtos voltam em qual vasilhame e quantas garrafas cabem no casco. Vai dentro do .exe. |
+| `cadastro_ajustes.csv` | Criado pela aba Produtos, ao lado do programa: produtos novos, alterados ou excluídos, por cima do cadastro do sistema. Não vai para o repositório. |
 | `apelidos.csv` | (opcional) Nomes curtos para os produtos. |
 | `tests/` | Testes das regras, para uma mudança nova não quebrar o que já funciona. |
 | `criar_exe.bat` | Gera o .exe no seu computador. |
@@ -51,6 +52,18 @@ Também dá para gerar na mão com o `criar_exe.bat` (precisa do Python instalad
 ### Mudar a ordem do mapa sem gerar outro .exe
 
 Coloque um `mapa_ordem.csv` editado **na mesma pasta do .exe**. O programa usa o de fora antes do que vai embutido.
+
+### Produtos (aba Produtos e `cadastro_ajustes.csv`)
+
+A aba **Produtos** mostra o cadastro de produtos escolhido na aba "Gerar folha" (referência, nome e a embalagem que o programa leu do nome). Dá para:
+
+- **Procurar** pela referência ou por parte do nome, e **Mostrar** só os que você mudou, só os novos, os alterados, os excluídos ou os de **embalagem não reconhecida** (fundo amarelo).
+- **Adicionar...** um produto que ainda não está no cadastro (referência + nome com a embalagem, ex.: `GUARANA ANTARCTICA KS 290ML RET CX 24X1`). A janela mostra na hora como o produto vai sair na folha e que embalagem foi lida. A referência de um produto fora do cadastro aparece nos avisos da tela, depois de gerar a folha.
+- **Editar...** (ou dois cliques) para trocar o nome ou a embalagem de um produto.
+- **Excluir** (ou Delete): o produto deixa de valer. Se ele vier no PDF, sai na folha com o nome do PDF e com o aviso de "fora do cadastro".
+- **Desfazer minha mudança**: o produto volta a ser como está no sistema. Um produto novo é apagado.
+
+A planilha do sistema **não é alterada**. As mudanças ficam no `cadastro_ajustes.csv`, ao lado do programa, e valem por cima do cadastro. Por isso não se perdem quando você exporta um cadastro novo do sistema. Produto novo fica em verde, alterado em azul e excluído em cinza. Na tela de gerar aparece quantas mudanças foram usadas.
 
 ### Vasilhames (`vasilhames.csv`)
 
