@@ -1,3 +1,4 @@
+import pytest
 """
 Testes das regras da folha de carga. Rodar com:  python -m pytest
 Servem para garantir que uma mudança nova não quebre o que já funciona.
@@ -684,3 +685,49 @@ def test_fonte_10_em_toda_a_folha(tmp_path):
     # Muitos itens: continua 10 (não diminui), a linha não fica baixa demais e a tela avisa.
     tamanhos, alturas, aviso = gera(150, "muitos.xlsx")
     assert tamanhos == {10} and min(alturas) == core.ALTURA_MIN_LINHA and aviso
+
+
+# ---- Tela de vasilhames: ler, gravar e inserir linhas no vasilhames.csv ----
+def test_salva_e_le_vasilhames_de_volta(tmp_path):
+    linhas = core.le_linhas_vasilhames(os.path.join(PASTA_REPO, "vasilhames.csv"))
+    destino = str(tmp_path / "vasilhames.csv")
+    core.salva_vasilhames(destino, linhas)
+    assert core.le_linhas_vasilhames(destino) == linhas
+    assert core.le_vasilhames(destino) == REGRAS
+
+
+def test_salva_vasilhames_recusa_erro_sem_gravar(tmp_path):
+    destino = tmp_path / "vasilhames.csv"
+    destino.write_text("produto,vasilhame,garrafas_por_casco\nA RET,X,12\n", encoding="utf-8")
+    ruins = [
+        [{"produto": "A RET", "vasilhame": "X", "garrafas_por_casco": "12"},
+         {"produto": "a  ret", "vasilhame": "X", "garrafas_por_casco": "12"}],  # repetido
+        [{"produto": "A RET", "vasilhame": "X", "garrafas_por_casco": "12"},
+         {"produto": "B RET", "vasilhame": "X", "garrafas_por_casco": "24"}],  # casco diferente
+        [{"produto": "A RET", "vasilhame": "X", "garrafas_por_casco": "zero"}],
+    ]
+    for linhas in ruins:
+        with pytest.raises(RuntimeError):
+            core.salva_vasilhames(str(destino), linhas)
+    assert destino.read_text(encoding="utf-8") == "produto,vasilhame,garrafas_por_casco\nA RET,X,12\n"
+
+
+def test_sem_vasilhame_grava_casco_vazio(tmp_path):
+    destino = str(tmp_path / "v.csv")
+    core.salva_vasilhames(destino, [{"produto": "SODA RET", "vasilhame": "", "garrafas_por_casco": "12"}])
+    assert core.le_linhas_vasilhames(destino) == [{"produto": "SODA RET", "vasilhame": "", "garrafas_por_casco": ""}]
+    assert core.le_vasilhames(destino)["produtos"] == {"SODA RET": None}
+
+
+def test_insere_linha_no_fim_do_grupo_do_vasilhame():
+    linhas = [
+        {"produto": "A", "vasilhame": "X", "garrafas_por_casco": "12"},
+        {"produto": "B", "vasilhame": "Y", "garrafas_por_casco": "24"},
+        {"produto": "C", "vasilhame": "X", "garrafas_por_casco": "12"},
+        {"produto": "D", "vasilhame": "Z", "garrafas_por_casco": "6"},
+    ]
+    nova = {"produto": "E", "vasilhame": "X", "garrafas_por_casco": "12"}
+    assert [r["produto"] for r in core.insere_linha_vasilhame(linhas, nova)] == ["A", "B", "C", "E", "D"]
+    nova = {"produto": "F", "vasilhame": "Novo", "garrafas_por_casco": "12"}
+    assert [r["produto"] for r in core.insere_linha_vasilhame(linhas, nova)][-1] == "F"
+    assert len(linhas) == 4  # não mexe na lista original

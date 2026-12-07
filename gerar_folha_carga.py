@@ -377,51 +377,120 @@ def _chave_vasilhame(base):
     return _sem_acento(chave(base))
 
 
+COLUNAS_VASILHAMES = ["produto", "vasilhame", "garrafas_por_casco"]
+
+
+def le_linhas_vasilhames(caminho):
+    """Lê o vasilhames.csv como está, linha por linha (para a tela de vasilhames).
+    Devolve uma lista de dicts com produto, vasilhame e garrafas_por_casco (texto)."""
+    nome_arq = os.path.basename(caminho)
+    with open(caminho, encoding="utf-8-sig", newline="") as f:
+        leitor = csv.DictReader(f, delimiter=_separador_csv(f))
+        cab = [c.strip().lower() for c in (leitor.fieldnames or [])]
+        if not set(COLUNAS_VASILHAMES) <= set(cab):
+            raise RuntimeError(
+                f"O {nome_arq} precisa das colunas: produto, vasilhame, garrafas_por_casco."
+            )
+        linhas = []
+        for r in leitor:
+            r = {(k or "").strip().lower(): (v or "").strip() for k, v in r.items()}
+            linhas.append({c: r.get(c, "") for c in COLUNAS_VASILHAMES})
+    return linhas
+
+
+def regras_de_linhas(linhas, nome_arq="vasilhames.csv"):
+    """Monta as regras (veja le_vasilhames) a partir das linhas do arquivo.
+    Levanta RuntimeError com a linha do problema se algo estiver errado."""
+    regras = {"produtos": {}, "casco": {}, "ordem": []}
+    for n_linha, r in enumerate(linhas, start=2):
+        produto, vasilhame = r["produto"].strip(), r["vasilhame"].strip()
+        casco = str(r["garrafas_por_casco"]).strip()
+        if not produto:
+            continue
+        k = _chave_vasilhame(produto)
+        if not vasilhame:
+            regras["produtos"][k] = None
+            continue
+        try:
+            casco = int(float(casco.replace(",", ".")))
+            if casco <= 0:
+                raise ValueError
+        except ValueError:
+            raise RuntimeError(
+                f"{nome_arq}, linha {n_linha} ({produto}): 'garrafas_por_casco' precisa ser "
+                f"um número maior que zero (está '{casco}')."
+            )
+        if vasilhame in regras["casco"] and regras["casco"][vasilhame] != casco:
+            raise RuntimeError(
+                f"{nome_arq}, linha {n_linha} ({produto}): o vasilhame '{vasilhame}' está com "
+                f"{casco} garrafas por casco, mas numa linha anterior está com "
+                f"{regras['casco'][vasilhame]}. Use o mesmo número em todas as linhas dele."
+            )
+        if vasilhame not in regras["casco"]:
+            regras["casco"][vasilhame] = casco
+            regras["ordem"].append(vasilhame)
+        regras["produtos"][k] = vasilhame
+    return regras
+
+
 def le_vasilhames(caminho):
     """Lê o vasilhames.csv. Devolve um dict:
     produtos = {chave do produto: nome do vasilhame, ou None se não tem vasilhame};
     casco = {nome do vasilhame: garrafas por casco}; ordem = nomes na ordem do arquivo.
     Levanta RuntimeError com a linha do problema se o arquivo estiver errado."""
-    regras = {"produtos": {}, "casco": {}, "ordem": []}
     if not caminho:
-        return regras
-    nome_arq = os.path.basename(caminho)
-    with open(caminho, encoding="utf-8-sig", newline="") as f:
-        leitor = csv.DictReader(f, delimiter=_separador_csv(f))
-        cab = [c.strip().lower() for c in (leitor.fieldnames or [])]
-        if not {"produto", "vasilhame", "garrafas_por_casco"} <= set(cab):
+        return {"produtos": {}, "casco": {}, "ordem": []}
+    return regras_de_linhas(le_linhas_vasilhames(caminho), os.path.basename(caminho))
+
+
+def salva_vasilhames(caminho, linhas):
+    """Confere e grava o vasilhames.csv (separado por vírgula). Não grava nada se houver
+    erro (RuntimeError) ou produto repetido. PermissionError se o arquivo estiver aberto."""
+    linhas = [
+        {c: str(r.get(c, "") or "").strip() for c in COLUNAS_VASILHAMES}
+        for r in linhas
+        if str(r.get("produto", "") or "").strip()
+    ]
+    vistos = {}
+    for n_linha, r in enumerate(linhas, start=2):
+        k = _chave_vasilhame(r["produto"])
+        if k in vistos:
             raise RuntimeError(
-                f"O {nome_arq} precisa das colunas: produto, vasilhame, garrafas_por_casco."
+                f"O produto '{r['produto']}' aparece duas vezes (linhas {vistos[k]} e {n_linha})."
             )
-        for n_linha, r in enumerate(leitor, start=2):
-            r = {(k or "").strip().lower(): (v or "").strip() for k, v in r.items()}
-            produto, vasilhame, casco = r["produto"], r["vasilhame"], r["garrafas_por_casco"]
-            if not produto:
-                continue
-            k = _chave_vasilhame(produto)
-            if not vasilhame:
-                regras["produtos"][k] = None
-                continue
-            try:
-                casco = int(float(casco.replace(",", ".")))
-                if casco <= 0:
-                    raise ValueError
-            except ValueError:
-                raise RuntimeError(
-                    f"{nome_arq}, linha {n_linha} ({produto}): 'garrafas_por_casco' precisa ser "
-                    f"um número maior que zero (está '{casco}')."
-                )
-            if vasilhame in regras["casco"] and regras["casco"][vasilhame] != casco:
-                raise RuntimeError(
-                    f"{nome_arq}, linha {n_linha} ({produto}): o vasilhame '{vasilhame}' está com "
-                    f"{casco} garrafas por casco, mas numa linha anterior está com "
-                    f"{regras['casco'][vasilhame]}. Use o mesmo número em todas as linhas dele."
-                )
-            if vasilhame not in regras["casco"]:
-                regras["casco"][vasilhame] = casco
-                regras["ordem"].append(vasilhame)
-            regras["produtos"][k] = vasilhame
-    return regras
+        vistos[k] = n_linha
+        if not r["vasilhame"]:
+            r["garrafas_por_casco"] = ""
+    regras_de_linhas(linhas, os.path.basename(caminho))
+    temp = caminho + ".tmp"
+    with open(temp, "w", encoding="utf-8", newline="") as f:
+        escritor = csv.DictWriter(f, fieldnames=COLUNAS_VASILHAMES, lineterminator="\n")
+        escritor.writeheader()
+        escritor.writerows(linhas)
+    try:
+        os.replace(temp, caminho)
+    except OSError:
+        os.remove(temp)
+        raise
+
+
+def insere_linha_vasilhame(linhas, nova):
+    """Põe a linha nova logo depois da última linha do mesmo vasilhame (assim a ordem dos
+    vasilhames na folha não muda); vasilhame novo ou produto sem vasilhame vai no fim."""
+    linhas = list(linhas)
+    pos = len(linhas)
+    if nova["vasilhame"]:
+        iguais = [i for i, r in enumerate(linhas) if r["vasilhame"] == nova["vasilhame"]]
+        if iguais:
+            pos = iguais[-1] + 1
+    linhas.insert(pos, nova)
+    return linhas
+
+
+def caminho_vasilhames_editavel():
+    """Onde a tela de vasilhames salva: ao lado do programa (vale no lugar do que vai
+    dentro do .exe)."""
+    return os.path.join(pasta_do_app(), "vasilhames.csv")
 
 
 def _separador_csv(f):
