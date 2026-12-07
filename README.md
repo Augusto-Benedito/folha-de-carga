@@ -36,7 +36,7 @@ Cuidados:
 - Se duas pessoas salvarem ao mesmo tempo (folha, comentário, vasilhame, produto), o programa espera uma terminar para a outra gravar (arquivo `.trava`, que some sozinho). Se alguém mudou a lista de vasilhames enquanto ela estava aberta na sua tela, o programa avisa e recarrega, para não apagar a mudança da outra pessoa.
 - No OneDrive/Google Drive, a mudança só aparece no outro computador depois que o arquivo sincroniza. Evite duas pessoas mexerem na mesma lista no mesmo minuto.
 - Se a pasta estiver fora do ar (rede caiu, OneDrive desligado), o programa avisa e **não gera a folha**, para não ficar uma parte das folhas em cada computador.
-- **Parar de usar (só este computador)** volta este computador para Documentos\\Folhas de Carga e para as listas locais. Nada é apagado.
+- **Parar de usar (só este computador)** volta este computador para Documentos\Folhas de Carga e para as listas locais. Nada é apagado.
 
 ### Histórico de cargas
 
